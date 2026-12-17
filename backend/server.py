@@ -120,6 +120,15 @@ def _site_access_signature(day_key: str) -> str:
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
+def _site_access_client_key(request: Request) -> str:
+    # Render supplies X-Forwarded-For; only the first address is the originating client.
+    forwarded = request.headers.get("x-forwarded-for", "")
+    client_ip = forwarded.split(",", 1)[0].strip() if forwarded else ""
+    client_ip = client_ip or (request.client.host if request.client else "unknown")
+    secret = os.getenv("SITE_ACCESS_SECRET", "")
+    return hmac.new(secret.encode("utf-8"), client_ip.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def _site_access_valid(cookie_value: str) -> bool:
     if not cookie_value or "." not in cookie_value:
         return False
@@ -134,8 +143,27 @@ def site_access_login(payload: LoginPayload, request: Request):
     configured_password = os.getenv("SITE_ACCESS_PASSWORD", "")
     if not configured_password or not os.getenv("SITE_ACCESS_SECRET"):
         raise HTTPException(status_code=503, detail="Website access login is not configured.")
+    client_key = _site_access_client_key(request)
+    lock_state = subscription_store.get_site_access_lock(client_key)
+    if lock_state["locked"]:
+        minutes = max(1, (lock_state["seconds_remaining"] + 59) // 60)
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many incorrect attempts. Access is locked for 12 hours. Try again in about {minutes} minutes.",
+        )
     if not hmac.compare_digest(payload.password, configured_password):
-        raise HTTPException(status_code=401, detail="Incorrect website password.")
+        failure = subscription_store.record_site_access_failure(client_key, max_attempts=3, lock_hours=12)
+        if failure["locked"]:
+            raise HTTPException(
+                status_code=429,
+                detail="3 incorrect password attempts. Access is locked for 12 hours.",
+            )
+        remaining = 3 - failure["attempts"]
+        raise HTTPException(
+            status_code=401,
+            detail=f"Incorrect website password. {remaining} attempt(s) remaining before a 12-hour lock.",
+        )
+    subscription_store.clear_site_access_failures(client_key)
     now = datetime.now(ACCESS_TZ)
     next_midnight = datetime.combine(now.date() + timedelta(days=1), time.min, tzinfo=ACCESS_TZ)
     seconds_remaining = max(1, int((next_midnight - now).total_seconds()))
@@ -157,7 +185,12 @@ def site_access_login(payload: LoginPayload, request: Request):
 
 @app.get("/api/site-access/status")
 def site_access_status(request: Request):
-    return {"authenticated": _site_access_valid(request.cookies.get(SITE_ACCESS_COOKIE, ""))}
+    lock_state = subscription_store.get_site_access_lock(_site_access_client_key(request))
+    return {
+        "authenticated": _site_access_valid(request.cookies.get(SITE_ACCESS_COOKIE, "")),
+        "locked": lock_state["locked"],
+        "lock_seconds_remaining": lock_state["seconds_remaining"],
+    }
 
 
 @app.get("/access", include_in_schema=False)
