@@ -46,6 +46,62 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR / "frontend"
+
+virtual_engine = VirtualTradingEngine(initial_capital=1000000.0)
+fyers_client = FyersClient()
+virtual_engine.fyers_client = fyers_client
+
+
+# ------------------ AUTH MODELS ------------------
+class LoginPayload(BaseModel):
+    username: str
+    password: str
+
+
+class RegisterPayload(BaseModel):
+    username: str
+    password: str
+    display_name: Optional[str] = ""
+    client_id: Optional[str] = ""
+
+
+class DemoAccountPayload(BaseModel):
+    username: str
+    password: str
+    display_name: Optional[str] = ""
+
+
+class UpdateCredentialsPayload(BaseModel):
+    password: Optional[str] = ""
+    display_name: Optional[str] = ""
+    client_id: Optional[str] = ""
+
+
+class RestorePayload(BaseModel):
+    username: str
+    token: str
+    display_name: Optional[str] = ""
+    client_id: Optional[str] = ""
+
+
+class OrderPayload(BaseModel):
+    symbol: str
+    qty: int
+    side: int  # 1 for BUY, -1 for SELL
+    order_type: Union[int, str] = 2  # 1=Limit, 2=Market, 3=SL-L, 4=SL-M
+    product_type: str = "INTRADAY"  # "CNC", "INTRADAY", "MARGIN"
+    limit_price: float = 0.0
+    stop_price: float = 0.0
+    expiry: Optional[str] = None
+
+
+class SyncStatePayload(BaseModel):
+    positions: Optional[List[Dict[str, Any]]] = None
+    orders: Optional[List[Dict[str, Any]]] = None
+
+
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 import hashlib
@@ -142,61 +198,6 @@ async def enforce_daily_site_access(request: Request, call_next):
 
     return RedirectResponse(url="/access", status_code=303)
 
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-FRONTEND_DIR = BASE_DIR / "frontend"
-
-virtual_engine = VirtualTradingEngine(initial_capital=1000000.0)
-fyers_client = FyersClient()
-virtual_engine.fyers_client = fyers_client
-
-
-# ------------------ AUTH MODELS ------------------
-class LoginPayload(BaseModel):
-    username: str
-    password: str
-
-
-class RegisterPayload(BaseModel):
-    username: str
-    password: str
-    display_name: Optional[str] = ""
-    client_id: Optional[str] = ""
-
-
-class DemoAccountPayload(BaseModel):
-    username: str
-    password: str
-    display_name: Optional[str] = ""
-
-
-class UpdateCredentialsPayload(BaseModel):
-    password: Optional[str] = ""
-    display_name: Optional[str] = ""
-    client_id: Optional[str] = ""
-
-
-class RestorePayload(BaseModel):
-    username: str
-    token: str
-    display_name: Optional[str] = ""
-    client_id: Optional[str] = ""
-
-
-class OrderPayload(BaseModel):
-    symbol: str
-    qty: int
-    side: int  # 1 for BUY, -1 for SELL
-    order_type: Union[int, str] = 2  # 1=Limit, 2=Market, 3=SL-L, 4=SL-M
-    product_type: str = "INTRADAY"  # "CNC", "INTRADAY", "MARGIN"
-    limit_price: float = 0.0
-    stop_price: float = 0.0
-    expiry: Optional[str] = None
-
-
-class SyncStatePayload(BaseModel):
-    positions: Optional[List[Dict[str, Any]]] = None
-    orders: Optional[List[Dict[str, Any]]] = None
 
 
 # ------------------ USER AUTH DEPENDENCY ------------------
