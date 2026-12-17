@@ -30,6 +30,13 @@
     <div class="foot">A new password entry is required every day after midnight (IST).</div>
   </main>
   <script>
+    // Remove the older offline app cache so a previously cached platform page is not shown after the daily gate expires.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(registrations => registrations.forEach(registration => registration.unregister())).catch(() => {});
+    }
+    if ('caches' in window) {
+      caches.keys().then(keys => Promise.all(keys.map(key => caches.delete(key)))).catch(() => {});
+    }
     const form=document.getElementById('access-form');
     const button=document.getElementById('submit');
     const message=document.getElementById('message');
