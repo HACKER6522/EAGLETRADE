@@ -166,6 +166,7 @@ def _check_and_record_site_access_attempt(request: Request, password_matches: bo
             row = cursor.fetchone()
             now = datetime.now(ACCESS_TZ)
             locked_until = row["locked_until"] if row else None
+            failed_attempts = int(row["failed_attempts"] or 0) if row else 0
             if locked_until and locked_until > now:
                 conn.commit()
                 return locked_until
@@ -174,12 +175,12 @@ def _check_and_record_site_access_attempt(request: Request, password_matches: bo
                     "UPDATE site_access_attempts SET failed_attempts = 0, locked_until = NULL WHERE ip_hash = %s",
                     (ip_hash,),
                 )
-                row["failed_attempts"] = 0
+                failed_attempts = 0
             if password_matches:
                 cursor.execute("DELETE FROM site_access_attempts WHERE ip_hash = %s", (ip_hash,))
                 conn.commit()
                 return None
-            attempts = int(row["failed_attempts"] or 0) + 1
+            attempts = failed_attempts + 1
             if attempts >= 3:
                 locked_until = now + timedelta(hours=12)
                 cursor.execute(
