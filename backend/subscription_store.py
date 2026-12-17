@@ -29,6 +29,14 @@ def init_subscription_tables():
             """)
             cur.execute("ALTER TABLE user_subscriptions ADD COLUMN IF NOT EXISTS admin_access_enabled BOOLEAN NOT NULL DEFAULT TRUE")
             cur.execute("""
+                CREATE TABLE IF NOT EXISTS site_access_attempts (
+                    client_key CHAR(64) PRIMARY KEY,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    locked_until TIMESTAMPTZ,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            cur.execute("""
                 CREATE TABLE IF NOT EXISTS demo_accounts (
                     username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
                     enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -281,6 +289,84 @@ def set_paid_subscriber_access(username: str, enabled: bool) -> bool:
             changed = cur.rowcount > 0
         conn.commit()
         return changed
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+
+def get_site_access_lock(client_key: str):
+    """Return active lock information for a hashed website-access client key."""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT locked_until,
+                       GREATEST(0, EXTRACT(EPOCH FROM (locked_until - NOW())))::INTEGER AS seconds_remaining
+                FROM site_access_attempts
+                WHERE client_key = %s AND locked_until > NOW()
+            """, (client_key,))
+            row = cur.fetchone()
+            if not row:
+                return {"locked": False, "seconds_remaining": 0}
+            return {"locked": True, "seconds_remaining": int(row["seconds_remaining"] or 0)}
+    finally:
+        conn.close()
+
+
+def record_site_access_failure(client_key: str, max_attempts: int = 3, lock_hours: int = 12):
+    """Atomically count a failed password and lock the client after the limit."""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO site_access_attempts (client_key, failed_attempts, locked_until, updated_at)
+                VALUES (%s, 1, NULL, NOW())
+                ON CONFLICT (client_key) DO UPDATE SET
+                    failed_attempts = CASE
+                        WHEN site_access_attempts.locked_until IS NOT NULL
+                             AND site_access_attempts.locked_until <= NOW() THEN 1
+                        ELSE site_access_attempts.failed_attempts + 1
+                    END,
+                    locked_until = CASE
+                        WHEN site_access_attempts.locked_until IS NOT NULL
+                             AND site_access_attempts.locked_until > NOW()
+                            THEN site_access_attempts.locked_until
+                        WHEN site_access_attempts.locked_until IS NOT NULL
+                             AND site_access_attempts.locked_until <= NOW()
+                            THEN NULL
+                        WHEN site_access_attempts.failed_attempts + 1 >= %s
+                            THEN NOW() + (%s * INTERVAL '1 hour')
+                        ELSE NULL
+                    END,
+                    updated_at = NOW()
+                RETURNING failed_attempts, locked_until,
+                          CASE WHEN locked_until > NOW()
+                               THEN GREATEST(0, EXTRACT(EPOCH FROM (locked_until - NOW())))::INTEGER
+                               ELSE 0 END AS seconds_remaining
+            """, (client_key, max_attempts, lock_hours))
+            row = dict(cur.fetchone())
+        conn.commit()
+        return {
+            "attempts": int(row["failed_attempts"]),
+            "locked": bool(row["locked_until"] and row["seconds_remaining"] > 0),
+            "seconds_remaining": int(row["seconds_remaining"] or 0),
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def clear_site_access_failures(client_key: str):
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM site_access_attempts WHERE client_key = %s", (client_key,))
+        conn.commit()
     except Exception:
         conn.rollback()
         raise
