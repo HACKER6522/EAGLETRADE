@@ -14,7 +14,7 @@ import re
 from fastapi import FastAPI, HTTPException, Query, Header, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 import logging
 
@@ -100,6 +100,104 @@ class OrderPayload(BaseModel):
 class SyncStatePayload(BaseModel):
     positions: Optional[List[Dict[str, Any]]] = None
     orders: Optional[List[Dict[str, Any]]] = None
+
+
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+import hashlib
+import hmac
+
+ACCESS_TZ = ZoneInfo("Asia/Kolkata")
+SITE_ACCESS_COOKIE = "eagletrade_site_access"
+
+
+def _site_access_signature(day_key: str) -> str:
+    password = os.getenv("SITE_ACCESS_PASSWORD", "")
+    secret = os.getenv("SITE_ACCESS_SECRET", "")
+    if not password or not secret:
+        return ""
+    message = f"{day_key}:{password}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def _site_access_valid(cookie_value: str) -> bool:
+    if not cookie_value or "." not in cookie_value:
+        return False
+    day_key, supplied_signature = cookie_value.split(".", 1)
+    today_key = datetime.now(ACCESS_TZ).date().isoformat()
+    expected = _site_access_signature(today_key)
+    return bool(expected and day_key == today_key and hmac.compare_digest(supplied_signature, expected))
+
+
+@app.post("/api/site-access/login")
+def site_access_login(payload: LoginPayload, request: Request):
+    configured_password = os.getenv("SITE_ACCESS_PASSWORD", "")
+    if not configured_password or not os.getenv("SITE_ACCESS_SECRET"):
+        raise HTTPException(status_code=503, detail="Website access login is not configured.")
+    if not hmac.compare_digest(payload.password, configured_password):
+        raise HTTPException(status_code=401, detail="Incorrect website password.")
+    now = datetime.now(ACCESS_TZ)
+    next_midnight = datetime.combine(now.date() + timedelta(days=1), time.min, tzinfo=ACCESS_TZ)
+    seconds_remaining = max(1, int((next_midnight - now).total_seconds()))
+    day_key = now.date().isoformat()
+    signature = _site_access_signature(day_key)
+    response = JSONResponse({"s": "ok", "expires_at": next_midnight.isoformat()})
+    response.set_cookie(
+        key=SITE_ACCESS_COOKIE,
+        value=f"{day_key}.{signature}",
+        max_age=seconds_remaining,
+        expires=seconds_remaining,
+        httponly=True,
+        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https",
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@app.get("/api/site-access/status")
+def site_access_status(request: Request):
+    return {"authenticated": _site_access_valid(request.cookies.get(SITE_ACCESS_COOKIE, ""))}
+
+
+@app.get("/access", include_in_schema=False)
+def serve_site_access_page():
+    page = FRONTEND_DIR / "access.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Website access page not found.")
+    return FileResponse(str(page))
+
+
+@app.middleware("http")
+async def enforce_daily_site_access(request: Request, call_next):
+    path = request.url.path
+    allowed_paths = {
+        "/access",
+        "/api/site-access/login",
+        "/api/site-access/status",
+        "/health",
+        "/api/health",
+    }
+    if path in allowed_paths or path.startswith("/access/"):
+        return await call_next(request)
+
+    # Do not accidentally lock the site open if production secrets are missing.
+    if not os.getenv("SITE_ACCESS_PASSWORD") or not os.getenv("SITE_ACCESS_SECRET"):
+        if path.startswith("/api/"):
+            return JSONResponse(
+                {"detail": "Website access protection is not configured."},
+                status_code=503,
+            )
+        return PlainTextResponse("Website access protection is not configured.", status_code=503)
+
+    if _site_access_valid(request.cookies.get(SITE_ACCESS_COOKIE, "")):
+        return await call_next(request)
+
+    if path.startswith("/api/") or path in {"/docs", "/redoc", "/openapi.json"}:
+        return JSONResponse({"detail": "Daily website password required."}, status_code=401)
+
+    return RedirectResponse(url="/access", status_code=303)
+
 
 
 # ------------------ USER AUTH DEPENDENCY ------------------
