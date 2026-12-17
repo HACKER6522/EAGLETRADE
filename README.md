@@ -71,5 +71,21 @@ docker run -p 8000:8000 eagletrade
 
 ---
 
+## Daily Website Access Password
+
+The site can be protected by a shared daily password gate. Configure both environment variables on the hosting service before deploying:
+
+- `SITE_ACCESS_PASSWORD`: the daily website password you share with authorized visitors.
+- `SITE_ACCESS_SECRET`: a separate long, random secret used to sign access cookies. Keep it private and do not reuse the password.
+
+After a correct password, the browser receives an HttpOnly, Secure (on HTTPS), SameSite=Lax cookie. Access expires at the next midnight in `Asia/Kolkata` (India Standard Time), not 24 hours after login. All application pages and API endpoints are protected; only the access page, login/status endpoints, and health checks remain public. If either variable is missing, protected routes fail closed with HTTP 503.
+
+Generate a strong secret with Python, for example:
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Set the variables in Render → your Web Service → Environment, then redeploy. Never commit the password or signing secret to GitHub.
+
 ## License & Disclaimer
 This software is built for educational, simulation, and virtual paper trading purposes. Market data is streamed for simulation and testing.
