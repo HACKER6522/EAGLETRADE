@@ -7029,7 +7029,7 @@
         const letter = (user.display_name || user.username).charAt(0).toUpperCase();
         if (deskAvatar) deskAvatar.innerText = letter;
         if (deskName) deskName.innerText = user.display_name || user.username;
-        if (deskId) deskId.innerText = `(${user.client_id || 'PRO'})`;
+        if (deskId) deskId.innerText = user.client_id && String(user.client_id).trim().toUpperCase() !== 'DEMO' ? `(${user.client_id})` : (user.client_id ? '' : '(PRO)');
 
         if (accAvatar) accAvatar.innerText = letter;
         if (accTitle) accTitle.innerText = user.display_name || user.username;
