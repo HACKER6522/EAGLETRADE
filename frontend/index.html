@@ -4805,7 +4805,7 @@
           }
         } catch (e) {}
         finally { optionChainPollInFlight = false; }
-      }, 2500);
+      }, 1000);
 
       // Funds refresh independently; reload portfolio only while its panel is visible.
       setInterval(async () => {
