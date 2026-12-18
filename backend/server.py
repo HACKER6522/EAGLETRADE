@@ -22,7 +22,7 @@ from backend.paypal import paypal_client, PayPalConfigurationError, PayPalAPIErr
 from backend.security import hash_password
 from backend import subscription_store
 
-from backend.storage import db
+from backend.storage import db, get_db_connection
 from backend.virtual_engine import VirtualTradingEngine
 from backend.fyers_client import FyersClient
 
@@ -36,6 +36,21 @@ def startup_subscription_tables():
         subscription_store.init_subscription_tables()
     except Exception as exc:
         logger.error("Subscription tables could not be initialized: %s", exc)
+    try:
+        conn = get_db_connection()
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS site_access_attempts (
+                    ip_hash VARCHAR(64) PRIMARY KEY,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    locked_until TIMESTAMPTZ,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+        conn.commit()
+        conn.close()
+    except Exception as exc:
+        logger.error("Site access lockout table could not be initialized: %s", exc)
 
 
 app.add_middleware(
@@ -130,13 +145,81 @@ def _site_access_valid(cookie_value: str) -> bool:
     return bool(expected and day_key == today_key and hmac.compare_digest(supplied_signature, expected))
 
 
+def _site_access_ip_hash(request: Request) -> str:
+    secret = os.getenv("SITE_ACCESS_SECRET", "")
+    client_ip = request.client.host if request.client else "unknown"
+    return hmac.new(secret.encode("utf-8"), client_ip.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _check_and_record_site_access_attempt(request: Request, password_matches: bool):
+    ip_hash = _site_access_ip_hash(request)
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO site_access_attempts (ip_hash) VALUES (%s) ON CONFLICT (ip_hash) DO NOTHING",
+                (ip_hash,),
+            )
+            cursor.execute(
+                "SELECT failed_attempts, locked_until FROM site_access_attempts WHERE ip_hash = %s FOR UPDATE",
+                (ip_hash,),
+            )
+            row = cursor.fetchone()
+            now = datetime.now(ACCESS_TZ)
+            locked_until = row["locked_until"] if row else None
+            failed_attempts = int(row["failed_attempts"] or 0) if row else 0
+            if locked_until and locked_until > now:
+                conn.commit()
+                return locked_until
+            if locked_until and locked_until <= now:
+                cursor.execute(
+                    "UPDATE site_access_attempts SET failed_attempts = 0, locked_until = NULL WHERE ip_hash = %s",
+                    (ip_hash,),
+                )
+                failed_attempts = 0
+            if password_matches:
+                cursor.execute("DELETE FROM site_access_attempts WHERE ip_hash = %s", (ip_hash,))
+                conn.commit()
+                return None
+            attempts = failed_attempts + 1
+            if attempts >= 3:
+                locked_until = now + timedelta(hours=12)
+                cursor.execute(
+                    "UPDATE site_access_attempts SET failed_attempts = 3, locked_until = %s, updated_at = NOW() WHERE ip_hash = %s",
+                    (locked_until, ip_hash),
+                )
+            else:
+                cursor.execute(
+                    "UPDATE site_access_attempts SET failed_attempts = %s, locked_until = NULL, updated_at = NOW() WHERE ip_hash = %s",
+                    (attempts, ip_hash),
+                )
+                locked_until = None
+        conn.commit()
+        return locked_until
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 @app.post("/api/site-access/login")
 def site_access_login(payload: LoginPayload, request: Request):
     configured_password = os.getenv("SITE_ACCESS_PASSWORD", "")
     if not configured_password or not os.getenv("SITE_ACCESS_SECRET"):
         raise HTTPException(status_code=503, detail="Website access login is not configured.")
+    try:
+        locked_until = _check_and_record_site_access_attempt(
+            request, hmac.compare_digest(payload.password, configured_password)
+        )
+    except Exception:
+        logger.exception("Could not check website password retry limit")
+        raise HTTPException(status_code=503, detail="Unable to verify access right now. Please try again later.")
+    if locked_until:
+        retry_at = locked_until.astimezone(ACCESS_TZ).strftime("%d %b %Y, %I:%M %p IST")
+        raise HTTPException(status_code=429, detail=f"Too many incorrect attempts. Access is locked for 12 hours. Try again after {retry_at}.")
     if not hmac.compare_digest(payload.password, configured_password):
-        raise HTTPException(status_code=401, detail="Incorrect website password.")
+        raise HTTPException(status_code=401, detail="Incorrect website password. You have fewer than 3 attempts remaining.")
     now = datetime.now(ACCESS_TZ)
     next_midnight = datetime.combine(now.date() + timedelta(days=1), time.min, tzinfo=ACCESS_TZ)
     seconds_remaining = max(1, int((next_midnight - now).total_seconds()))
