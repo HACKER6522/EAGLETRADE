@@ -77,6 +77,7 @@ class UpdateCredentialsPayload(BaseModel):
     password: Optional[str] = ""
     display_name: Optional[str] = ""
     client_id: Optional[str] = ""
+    email: Optional[str] = None
 
 
 class RestorePayload(BaseModel):
@@ -493,6 +494,7 @@ def update_credentials(payload: UpdateCredentialsPayload, username: str = Depend
         password=hash_password(payload.password) if payload.password else "",
         display_name=payload.display_name,
         client_id=payload.client_id,
+        email=payload.email,
     )
     return {"s": "ok", "message": "Account credentials updated successfully!", "user": user}
 
