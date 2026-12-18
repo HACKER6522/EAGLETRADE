@@ -1430,6 +1430,14 @@
                 <span class="text-[10px] bg-brand/10 text-brand border border-brand/20 px-2 py-0.5 rounded-full font-mono font-bold" id="acc-badge">PRO</span>
               </div>
               <div class="text-xs text-slate-400 font-mono mt-0.5" id="acc-display-subtitle">Sign in or create account to trade</div>
+              <div id="acc-signed-in-details" class="hidden mt-2 space-y-1.5 text-xs">
+                <div><span class="text-slate-400">USER:</span> <span id="acc-profile-username" class="font-semibold text-white"></span></div>
+                <div><span class="text-slate-400">USER ID:</span> <span id="acc-profile-public-id" class="font-mono text-white"></span></div>
+                <div class="flex items-center gap-2">
+                  <label for="acc-profile-email" class="text-slate-400 shrink-0">G-mail:</label>
+                  <input id="acc-profile-email" type="email" autocomplete="email" placeholder="Add your Gmail address" class="min-w-0 w-full max-w-xs bg-transparent border-b border-slate-600 focus:border-brand outline-none text-white text-xs py-1" onblur="saveProfileEmail()" onkeydown="if(event.key==='Enter'){this.blur();}">
+                </div>
+              </div>
               <div class="flex items-center gap-1.5 text-[11px] text-emerald-400 mt-1 font-semibold">
                 <span class="w-2 h-2 rounded-full bg-brand animate-pulse"></span>
                 <span id="acc-trading-mode-label">Virtual Paper Trading (Active)</span>
@@ -4092,6 +4100,34 @@
 
     function changePnlHistoryRange(range) {
       loadAccountPnlHistory(range);
+    }
+
+    async function saveProfileEmail() {
+      if (!getAuthToken()) return;
+      const input = document.getElementById('acc-profile-email');
+      if (!input) return;
+      const email = (input.value || '').trim().toLowerCase();
+      if (email && !/^[^\s@]+@gmail\.com$/i.test(email)) {
+        showToast('Please enter a valid Gmail address', 'error');
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/update', {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ email })
+        });
+        const result = await res.json();
+        if (!res.ok || result.s !== 'ok') throw new Error(result.detail || result.message || 'Could not save Gmail address');
+        const cached = JSON.parse(localStorage.getItem('insta_trade_user') || '{}');
+        cached.email = email;
+        if (result.user && result.user.public_id) cached.public_id = result.user.public_id;
+        localStorage.setItem('insta_trade_user', JSON.stringify(cached));
+        input.value = email;
+        showToast('G-mail saved', 'success');
+      } catch (error) {
+        showToast(error.message || 'Could not save Gmail address', 'error');
+      }
     }
 
     async function saveUserProfile() {
@@ -7020,6 +7056,11 @@
       const accUnauthCard = document.getElementById('acc-unauth-card');
       const accAuthCredCard = document.getElementById('acc-auth-credentials-card');
       const accBadge = document.getElementById('acc-badge');
+      const accSignedInDetails = document.getElementById('acc-signed-in-details');
+      const accProfileUsername = document.getElementById('acc-profile-username');
+      const accProfilePublicId = document.getElementById('acc-profile-public-id');
+      const accProfileEmail = document.getElementById('acc-profile-email');
+      const accTradingModeLabel = document.getElementById('acc-trading-mode-label');
 
       if (user && user.username) {
         // Authenticated State (AFTER LOGIN)
@@ -7032,9 +7073,14 @@
         if (deskId) deskId.innerText = user.client_id && String(user.client_id).trim().toUpperCase() !== 'DEMO' ? `(${user.client_id})` : (user.client_id ? '' : '(PRO)');
 
         if (accAvatar) accAvatar.innerText = letter;
-        if (accTitle) accTitle.innerText = user.display_name || user.username;
-        if (accSubtitle) accSubtitle.innerText = `User: ${user.username} • Client ID: ${user.client_id || 'PRO'}`;
+        if (accTitle) accTitle.innerText = user.username;
+        if (accSubtitle) accSubtitle.innerText = '';
+        if (accProfileUsername) accProfileUsername.innerText = user.username;
+        if (accProfilePublicId) accProfilePublicId.innerText = user.public_id || 'Generating…';
+        if (accProfileEmail && document.activeElement !== accProfileEmail) accProfileEmail.value = user.email || '';
+        if (accSignedInDetails) accSignedInDetails.classList.remove('hidden');
         if (accBadge) accBadge.innerText = 'PRO';
+        if (accTradingModeLabel) accTradingModeLabel.innerText = 'CONNECTED';
 
         if (accHeroLogoutBtn) accHeroLogoutBtn.classList.remove('hidden');
         if (accHeroLoginBtn) accHeroLoginBtn.classList.add('hidden');
@@ -7066,7 +7112,10 @@
         if (accAvatar) accAvatar.innerText = '?';
         if (accTitle) accTitle.innerText = 'Guest Trader (Demo Mode)';
         if (accSubtitle) accSubtitle.innerText = 'Sign in or create account to trade';
+        if (accSignedInDetails) accSignedInDetails.classList.add('hidden');
+        if (accProfileEmail) accProfileEmail.value = '';
         if (accBadge) accBadge.innerText = 'GUEST';
+        if (accTradingModeLabel) accTradingModeLabel.innerText = 'Virtual Paper Trading (Active)';
 
         if (accHeroLogoutBtn) accHeroLogoutBtn.classList.add('hidden');
         if (accHeroLoginBtn) accHeroLoginBtn.classList.remove('hidden');
