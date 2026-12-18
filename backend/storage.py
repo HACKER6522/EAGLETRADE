@@ -1,6 +1,7 @@
 import os
 import hashlib
 import secrets
+from typing import Optional
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
