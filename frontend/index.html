@@ -6125,7 +6125,7 @@
           const avail = Number(r.data.available_cash || 0);
           currentAvailableFunds = avail;
           const used = Number(r.data.used_margin || 0);
-          const accountBalance = avail + used;
+          const accountBalance = Number.isFinite(Number(r.data.total_value)) ? Number(r.data.total_value) : (avail + used);
           const accountBalanceEl = document.getElementById('acc-funds-cash');
           if (accountBalanceEl) accountBalanceEl.innerText = `₹ ${accountBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
           const real = Number(r.data.realized_pnl || 0);
@@ -7108,7 +7108,7 @@
         if (mobSheetAuthIcon) mobSheetAuthIcon.setAttribute('data-lucide', 'log-out');
 
         if (funds) {
-          const accountBalance = Number(funds.available_cash || 0) + Number(funds.used_margin || 0);
+          const accountBalance = Number.isFinite(Number(funds.total_value)) ? Number(funds.total_value) : (Number(funds.available_cash || 0) + Number(funds.used_margin || 0));
           const fCash = document.getElementById('acc-funds-cash');
           if (fCash) fCash.innerText = `₹ ${accountBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
           const mobileBalance = document.getElementById('mob-sheet-funds');
