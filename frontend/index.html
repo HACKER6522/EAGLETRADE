@@ -6183,9 +6183,7 @@
 
           // Mobile Account Sheet values
           const sFunds = document.getElementById('mob-sheet-funds');
-          if (sFunds) sFunds.innerText = `₹ ${avail.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          const sMargin = document.getElementById('mob-sheet-margin');
-          if (sMargin) sMargin.innerText = `₹ ${used.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
+          if (sFunds) sFunds.innerText = `₹ ${(avail + used).toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
           const sReal = document.getElementById('mob-sheet-realized');
           if (sReal) {
             sReal.innerText = `${real >= 0 ? '+' : ''}₹ ${real.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
