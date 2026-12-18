@@ -515,20 +515,6 @@
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25) !important;
     }
 
-    @keyframes flashGreen {
-      0% { background-color: rgba(16, 185, 129, 0.45); }
-      100% { background-color: transparent; }
-    }
-    @keyframes flashRed {
-      0% { background-color: rgba(244, 63, 94, 0.45); }
-      100% { background-color: transparent; }
-    }
-    .flash-up {
-      animation: flashGreen 0.45s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-    .flash-down {
-      animation: flashRed 0.45s cubic-bezier(0.4, 0, 0.2, 1);
-    }
     /* Zerodha Kite Hardware-Accelerated Touch Swipe Surfaces & Swiper Layout */
     #watchlist-swiper,
     #watchlist-container, 
@@ -4350,11 +4336,6 @@
         const spotEl = document.getElementById('chain-spot-price');
         if (spotEl) {
           const prevSpot = parseFloat(spotEl.getAttribute('data-val') || 0);
-          if (prevSpot && prevSpot !== data.spot) {
-            spotEl.classList.remove('flash-up', 'flash-down');
-            void spotEl.offsetWidth;
-            spotEl.classList.add(data.spot > prevSpot ? 'flash-up' : 'flash-down');
-          }
           spotEl.setAttribute('data-val', data.spot);
           spotEl.innerText = Number(data.spot).toLocaleString('en-IN', {minimumFractionDigits: 2});
         }
@@ -4425,9 +4406,6 @@
             if (ceLtpEl && ce.ltp !== undefined) {
               const oldCe = parseFloat(ceLtpEl.getAttribute('data-val') || 0);
               if (ce.ltp !== oldCe) {
-                ceLtpEl.classList.remove('flash-up', 'flash-down');
-                void ceLtpEl.offsetWidth;
-                ceLtpEl.classList.add(ce.ltp > oldCe ? 'flash-up' : 'flash-down');
                 ceLtpEl.innerText = `₹ ${ce.ltp.toFixed(2)}`;
                 ceLtpEl.setAttribute('data-val', ce.ltp);
               }
@@ -4438,9 +4416,6 @@
             if (peLtpEl && pe.ltp !== undefined) {
               const oldPe = parseFloat(peLtpEl.getAttribute('data-val') || 0);
               if (pe.ltp !== oldPe) {
-                peLtpEl.classList.remove('flash-up', 'flash-down');
-                void peLtpEl.offsetWidth;
-                peLtpEl.classList.add(pe.ltp > oldPe ? 'flash-up' : 'flash-down');
                 peLtpEl.innerText = `₹ ${pe.ltp.toFixed(2)}`;
                 peLtpEl.setAttribute('data-val', pe.ltp);
               }
@@ -5926,10 +5901,6 @@
           let item = document.getElementById(rowId);
 
           const prev = prevQuotes[q.symbol];
-          let tickClass = '';
-          if (prev !== undefined && prev !== q.ltp) {
-            tickClass = (q.ltp > prev) ? 'flash-up' : 'flash-down';
-          }
           prevQuotes[q.symbol] = q.ltp;
 
           const typeBadge = isIndex
@@ -6018,13 +5989,8 @@
             const priceEl = item.querySelector('.watch-price');
             const chgEl = item.querySelector('.watch-chg');
             if (priceEl) {
-              if (tickClass) {
-                priceEl.classList.remove('flash-up', 'flash-down');
-                void priceEl.offsetWidth;
-                priceEl.classList.add(tickClass);
-              }
               priceEl.innerText = q.ltp.toFixed(2);
-              priceEl.className = `watch-price text-sm lg:text-xs font-bold ${colorClass} ${tickClass}`;
+              priceEl.className = `watch-price text-sm lg:text-xs font-bold ${colorClass}`;
             }
             if (chgEl) {
               chgEl.innerText = `${isUp ? '+' : ''}${q.change.toFixed(2)} (${isUp ? '+' : ''}${q.chg_percent.toFixed(2)}%)`;
@@ -6051,11 +6017,6 @@
             const ltpEl = document.getElementById(ltpId);
             const chgEl = document.getElementById(chgId);
             if (ltpEl) {
-              if (tickClass) {
-                ltpEl.classList.remove('flash-up', 'flash-down');
-                void ltpEl.offsetWidth;
-                ltpEl.classList.add(tickClass);
-              }
               ltpEl.innerText = Number(q.ltp).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
             }
             if (chgEl) {
@@ -6087,13 +6048,8 @@
           if (q.symbol === currentSymbol) {
             const symLtp = document.getElementById('active-symbol-ltp');
             if (symLtp) {
-              if (tickClass) {
-                symLtp.classList.remove('flash-up', 'flash-down');
-                void symLtp.offsetWidth;
-                symLtp.classList.add(tickClass);
-              }
               symLtp.innerText = q.ltp.toFixed(2);
-              symLtp.className = `font-mono text-sm font-bold ${colorClass} ${tickClass}`;
+              symLtp.className = `font-mono text-sm font-bold ${colorClass}`;
             }
             const symChg = document.getElementById('active-symbol-chg');
             if (symChg) {
