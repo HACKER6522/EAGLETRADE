@@ -4795,8 +4795,6 @@
           if (splitActive) {
             await loadSplitOptionChain(false);
             if (typeof splitWidgets !== 'undefined') {
-              if (splitWidgets.p1 === 'positions') renderSplitPositionsPane('p1');
-              if (splitWidgets.p2 === 'positions') renderSplitPositionsPane('p2');
               if (splitWidgets.p1 === 'watchlist') renderSplitWatchlistPane('p1');
               if (splitWidgets.p2 === 'watchlist') renderSplitWatchlistPane('p2');
             }
@@ -4813,10 +4811,22 @@
         portfolioPollInFlight = true;
         try {
           await refreshFunds();
+          const splitPositionsVisible = currentWorkstation === 'split' &&
+            typeof splitWidgets !== 'undefined' &&
+            (splitWidgets.p1 === 'positions' || splitWidgets.p2 === 'positions');
           const portfolioVisible = currentWorkstation === 'positions' ||
             currentRightDockTab === 'positions' || currentMobileTab === 'positions' ||
-            currentDockTab === 'positions' || currentDockTab === 'orders';
-          if (portfolioVisible) await loadDockContent();
+            currentDockTab === 'positions' || currentDockTab === 'orders' ||
+            splitPositionsVisible;
+          if (portfolioVisible) {
+            await loadDockContent();
+            // Keep split-screen position widgets on their own 1-second portfolio cadence,
+            // independent of option-chain request latency.
+            if (splitPositionsVisible) {
+              if (splitWidgets.p1 === 'positions') renderSplitPositionsPane('p1');
+              if (splitWidgets.p2 === 'positions') renderSplitPositionsPane('p2');
+            }
+          }
         } catch (e) {}
         finally { portfolioPollInFlight = false; }
       }, 1000);
