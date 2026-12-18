@@ -1432,7 +1432,7 @@
               <div class="text-xs text-slate-400 font-mono mt-0.5" id="acc-display-subtitle">Sign in or create account to trade</div>
               <div class="flex items-center gap-1.5 text-[11px] text-emerald-400 mt-1 font-semibold">
                 <span class="w-2 h-2 rounded-full bg-brand animate-pulse"></span>
-                <span id="acc-trading-mode-label">Virtual Paper Trading (Active)</span>
+                <span id="acc-trading-mode-label">CONNECTED</span>
               </div>
             </div>
           </div>
@@ -7063,10 +7063,18 @@
         if (headerUserBtn) headerUserBtn.classList.add('hidden');
         if (headerLoginBtn) headerLoginBtn.classList.remove('hidden');
 
-        if (accAvatar) accAvatar.innerText = '?';
-        if (accTitle) accTitle.innerText = 'Guest Trader (Demo Mode)';
-        if (accSubtitle) accSubtitle.innerText = 'Sign in or create account to trade';
+        // Give the local demo session a stable, masked trader ID for display.
+        let demoTraderId = localStorage.getItem('eagletrade_demo_trader_id');
+        if (!/^W\d{2}\*{3}\d$/.test(demoTraderId || '')) {
+          demoTraderId = `W${String(Math.floor(Math.random() * 100)).padStart(2, '0')}***${Math.floor(Math.random() * 10)}`;
+          localStorage.setItem('eagletrade_demo_trader_id', demoTraderId);
+        }
+        if (accAvatar) accAvatar.innerText = 'D';
+        if (accTitle) accTitle.innerText = `Demo Trader ${demoTraderId}`;
+        if (accSubtitle) accSubtitle.innerText = `ID: ${demoTraderId}`;
         if (accBadge) accBadge.innerText = 'GUEST';
+        const tradingModeLabel = document.getElementById('acc-trading-mode-label');
+        if (tradingModeLabel) tradingModeLabel.innerText = 'CONNECTED';
 
         if (accHeroLogoutBtn) accHeroLogoutBtn.classList.add('hidden');
         if (accHeroLoginBtn) accHeroLoginBtn.classList.remove('hidden');
