@@ -448,6 +448,8 @@ def login_account(payload: LoginPayload):
             "username": user.get("username", username),
             "display_name": user.get("display_name") or username,
             "client_id": user.get("client_id") or "",
+            "public_id": user.get("public_id") or "",
+            "email": user.get("email") or "",
         },
     }
 
