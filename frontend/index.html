@@ -4776,13 +4776,13 @@
       let optionChainPollInFlight = false;
       let portfolioPollInFlight = false;
 
-      // Watchlist quotes: 2.5s cadence.
+      // Watchlist quotes: 1s cadence; backend serves the latest broker/feed cache.
       setInterval(async () => {
         if (document.hidden || watchlistPollInFlight) return;
         watchlistPollInFlight = true;
         try { await refreshWatchlist(); } catch (e) {}
         finally { watchlistPollInFlight = false; }
-      }, 2500);
+      }, 1000);
 
       // Option chain: poll only the currently visible option-chain workspace.
       setInterval(async () => {
@@ -4805,7 +4805,7 @@
           }
         } catch (e) {}
         finally { optionChainPollInFlight = false; }
-      }, 2500);
+      }, 1000);
 
       // Funds refresh independently; reload portfolio only while its panel is visible.
       setInterval(async () => {
