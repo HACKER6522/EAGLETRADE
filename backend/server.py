@@ -279,8 +279,8 @@ def admin_set_paid_subscriber_access(
 @app.post("/api/admin/demo-accounts")
 def admin_create_demo_account(payload: DemoAccountPayload, _: None = Depends(require_admin_key)):
     username = (payload.username or "").strip().lower()
-    if not re.fullmatch(r"[a-z0-9_.-]{3,50}", username):
-        raise HTTPException(status_code=400, detail="Username must be 3–50 characters using letters, numbers, dots, underscores, or hyphens.")
+    if not re.fullmatch(r"[a-z0-9_. -]{3,50}", username):
+        raise HTTPException(status_code=400, detail="Username must be 3–50 characters using letters, numbers, spaces, dots, underscores, or hyphens.")
     if len(payload.password) < 8 or len(payload.password) > 128:
         raise HTTPException(status_code=400, detail="Demo password must be between 8 and 128 characters.")
     result = subscription_store.create_demo_account(
