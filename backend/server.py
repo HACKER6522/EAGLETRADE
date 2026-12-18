@@ -636,6 +636,27 @@ def get_funds(username: Optional[str] = Depends(get_current_username)):
     }
 
 
+@app.get("/api/account/daily-pnl")
+def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
+    """Return today's realized P&L plus current unrealized P&L, using the IST calendar day."""
+    try:
+        closed_today = virtual_engine.get_closed_positions_today_for_user(username)
+        realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
+        funds = virtual_engine.get_funds_for_user(username)
+        unrealized_now = float(funds.get("unrealized_pnl") or 0)
+        total_today = round(realized_today + unrealized_now, 2)
+        return {
+            "s": "ok",
+            "date": datetime.now(ACCESS_TZ).date().isoformat(),
+            "realized_pnl": round(realized_today, 2),
+            "unrealized_pnl": round(unrealized_now, 2),
+            "total_pnl": total_today,
+        }
+    except Exception as e:
+        logger.error(f"Error calculating daily P&L for {username}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to calculate today's P&L")
+
+
 @app.post("/api/virtual/reset")
 def reset_virtual_funds(capital: float = Query(1000000.0), username: str = Depends(require_authenticated_user)):
     return virtual_engine.reset_account_for_user(username=username, capital=capital)
