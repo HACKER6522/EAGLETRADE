@@ -7032,15 +7032,9 @@
         if (deskId) deskId.innerText = user.client_id && String(user.client_id).trim().toUpperCase() !== 'DEMO' ? `(${user.client_id})` : (user.client_id ? '' : '(PRO)');
 
         if (accAvatar) accAvatar.innerText = letter;
-        if (accTitle) accTitle.innerText = user.username;
-        const accountId = String(user.client_id || '').trim();
-        const maskedAccountId = accountId && accountId.toUpperCase() !== 'DEMO'
-          ? (accountId.length > 4 ? `${accountId.slice(0, 3)}***${accountId.slice(-1)}` : '****')
-          : 'PRO';
-        if (accSubtitle) accSubtitle.innerText = `ID: ${maskedAccountId}`;
+        if (accTitle) accTitle.innerText = user.display_name || user.username;
+        if (accSubtitle) accSubtitle.innerText = `User: ${user.username} • Client ID: ${user.client_id || 'PRO'}`;
         if (accBadge) accBadge.innerText = 'PRO';
-        const accTradingModeLabel = document.getElementById('acc-trading-mode-label');
-        if (accTradingModeLabel) accTradingModeLabel.innerText = 'CONNECTED';
 
         if (accHeroLogoutBtn) accHeroLogoutBtn.classList.remove('hidden');
         if (accHeroLoginBtn) accHeroLoginBtn.classList.add('hidden');
@@ -7073,8 +7067,6 @@
         if (accTitle) accTitle.innerText = 'Guest Trader (Demo Mode)';
         if (accSubtitle) accSubtitle.innerText = 'Sign in or create account to trade';
         if (accBadge) accBadge.innerText = 'GUEST';
-        const accTradingModeLabel = document.getElementById('acc-trading-mode-label');
-        if (accTradingModeLabel) accTradingModeLabel.innerText = 'Virtual Paper Trading (Active)';
 
         if (accHeroLogoutBtn) accHeroLogoutBtn.classList.add('hidden');
         if (accHeroLoginBtn) accHeroLoginBtn.classList.remove('hidden');
