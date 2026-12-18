@@ -789,8 +789,8 @@
         <div class="text-base font-mono font-bold text-white mt-1" id="mob-sheet-funds">₹ 10,00,000.00</div>
       </div>
       <div class="bg-darkBg p-3 rounded-xl border border-borderSubtle">
-        <div class="text-[11px] text-slate-400">Used Margin</div>
-        <div class="text-base font-mono font-bold text-amber-400 mt-1" id="mob-sheet-margin">₹ 0.00</div>
+        <div class="text-[11px] text-slate-400">Overall PNL (Today)</div>
+        <div class="text-base font-mono font-bold text-emerald-400 mt-1" id="mob-sheet-daily-pnl">₹ 0.00</div>
       </div>
       <div class="bg-darkBg p-3 rounded-xl border border-borderSubtle">
         <div class="text-[11px] text-slate-400">Realized P&L</div>
@@ -1454,12 +1454,12 @@
         <div class="bg-cardBg border border-borderSubtle rounded-2xl p-4 md:p-5 shadow-sm space-y-3">
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div class="bg-darkBg p-3 rounded-xl border border-borderSubtle">
-              <span class="text-slate-400 text-[11px]">Available Cash</span>
+              <span class="text-slate-400 text-[11px]">Account Balance</span>
               <div class="text-base font-mono font-bold text-white mt-0.5" id="acc-funds-cash">₹ 10,00,000.00</div>
             </div>
             <div class="bg-darkBg p-3 rounded-xl border border-borderSubtle">
-              <span class="text-slate-400 text-[11px]">Used Margin</span>
-              <div class="text-base font-mono font-bold text-amber-400 mt-0.5" id="acc-funds-margin">₹ 0.00</div>
+              <span class="text-slate-400 text-[11px]">Overall PNL (Today)</span>
+              <div class="text-base font-mono font-bold text-emerald-400 mt-0.5" id="acc-funds-daily-pnl">₹ 0.00</div>
             </div>
           </div>
         </div>
@@ -7047,6 +7047,31 @@
       syncAuthUI(null);
     }
 
+    async function refreshAccountDailyPnl() {
+      if (!getAuthToken()) return;
+      try {
+        const res = await fetch('/api/account/daily-pnl', { headers: getAuthHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.s !== 'ok') return;
+        const value = Number(data.total_pnl || 0);
+        const formatted = `${value >= 0 ? '+' : '-'}₹ ${Math.abs(value).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const color = value >= 0 ? 'text-emerald-400' : 'text-danger';
+        const accountPnl = document.getElementById('acc-funds-daily-pnl');
+        if (accountPnl) {
+          accountPnl.innerText = formatted;
+          accountPnl.className = `text-base font-mono font-bold mt-0.5 ${color}`;
+        }
+        const mobilePnl = document.getElementById('mob-sheet-daily-pnl');
+        if (mobilePnl) {
+          mobilePnl.innerText = formatted;
+          mobilePnl.className = `text-base font-mono font-bold mt-1 ${color}`;
+        }
+      } catch (e) {
+        console.error("Unable to refresh today's overall P&L:", e);
+      }
+    }
+
     function syncAuthUI(user, funds = null) {
       const headerUserBtn = document.getElementById('header-user-btn');
       const headerLoginBtn = document.getElementById('header-login-btn');
@@ -7112,10 +7137,15 @@
         if (mobSheetAuthIcon) mobSheetAuthIcon.setAttribute('data-lucide', 'log-out');
 
         if (funds) {
+          const accountBalance = Number(funds.available_cash || 0) + Number(funds.used_margin || 0);
           const fCash = document.getElementById('acc-funds-cash');
-          if (fCash) fCash.innerText = `₹ ${Number(funds.available_cash || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          const fMargin = document.getElementById('acc-funds-margin');
-          if (fMargin) fMargin.innerText = `₹ ${Number(funds.used_margin || 0).toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
+          if (fCash) fCash.innerText = `₹ ${accountBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
+          const mobileBalance = document.getElementById('mob-sheet-funds');
+          if (mobileBalance) mobileBalance.innerText = `₹ ${accountBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
+        }
+        refreshAccountDailyPnl();
+        if (!window.accountDailyPnlTimer) {
+          window.accountDailyPnlTimer = setInterval(refreshAccountDailyPnl, 60000);
         }
       } else {
         // Unauthenticated State (BEFORE LOGIN)
