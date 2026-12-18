@@ -222,7 +222,9 @@ class Database:
             "user": {
                 "username": user["username"],
                 "display_name": user.get("display_name"),
-                "client_id": user.get("client_id")
+                "client_id": user.get("client_id"),
+                "public_id": user.get("public_id") or "",
+                "email": user.get("email") or ""
             }
         }
 
