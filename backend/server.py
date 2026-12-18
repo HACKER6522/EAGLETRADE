@@ -647,7 +647,7 @@ def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
         total_today = round(realized_today + unrealized_now, 2)
         return {
             "s": "ok",
-            "date": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).date().isoformat(),
+            "date": datetime.now(ACCESS_TZ).date().isoformat(),
             "realized_pnl": round(realized_today, 2),
             "unrealized_pnl": round(unrealized_now, 2),
             "total_pnl": total_today,
