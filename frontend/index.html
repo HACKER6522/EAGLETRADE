@@ -1452,16 +1452,6 @@
 
         <!-- FUNDS & MARGINS QUICK CARD -->
         <div class="bg-cardBg border border-borderSubtle rounded-2xl p-4 md:p-5 shadow-sm space-y-3">
-          <div class="flex items-center justify-between border-b border-borderSubtle/60 pb-2.5">
-            <h3 class="text-sm font-bold text-white flex items-center gap-2">
-              <i data-lucide="wallet" class="w-4 h-4 text-amber-400"></i>
-              Virtual Capital & Margin Summary
-            </h3>
-            <button onclick="resetVirtualFunds()" class="text-[11px] font-bold text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer">
-              <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Reset ₹10 Lakhs
-            </button>
-          </div>
-
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div class="bg-darkBg p-3 rounded-xl border border-borderSubtle">
               <span class="text-slate-400 text-[11px]">Available Cash</span>
@@ -1600,6 +1590,16 @@
                 <i data-lucide="download" class="w-3 h-3"></i> Install
               </div>
             </button>
+
+          <div class="flex items-center justify-between border-b border-borderSubtle/60 pb-2.5">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="wallet" class="w-4 h-4 text-amber-400"></i>
+              Virtual Capital & Margin Summary
+            </h3>
+            <button onclick="resetVirtualFunds()" class="text-[11px] font-bold text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer">
+              <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Reset ₹10 Lakhs
+            </button>
+          </div>
 
             <button onclick="logoutTrader()" class="w-full p-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 flex items-center justify-between text-xs cursor-pointer transition-colors text-left">
               <div class="flex items-center gap-2.5">
