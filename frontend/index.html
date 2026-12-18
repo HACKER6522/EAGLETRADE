@@ -4819,7 +4819,7 @@
           if (portfolioVisible) await loadDockContent();
         } catch (e) {}
         finally { portfolioPollInFlight = false; }
-      }, 4000);
+      }, 1000);
 
     });
 
@@ -6125,6 +6125,9 @@
           const avail = Number(r.data.available_cash || 0);
           currentAvailableFunds = avail;
           const used = Number(r.data.used_margin || 0);
+          const accountBalance = avail + used;
+          const accountBalanceEl = document.getElementById('acc-funds-cash');
+          if (accountBalanceEl) accountBalanceEl.innerText = `₹ ${accountBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
           const real = Number(r.data.realized_pnl || 0);
           const unreal = Number(r.data.unrealized_pnl || 0);
           const pnl = real + unreal;
@@ -7011,8 +7014,10 @@
       syncAuthUI(null);
     }
 
+    let isRefreshingAccountDailyPnl = false;
     async function refreshAccountDailyPnl() {
-      if (!getAuthToken()) return;
+      if (!getAuthToken() || document.hidden || isRefreshingAccountDailyPnl) return;
+      isRefreshingAccountDailyPnl = true;
       try {
         const res = await fetch('/api/account/daily-pnl', { headers: getAuthHeaders() });
         if (!res.ok) return;
@@ -7033,6 +7038,8 @@
         }
       } catch (e) {
         console.error("Unable to refresh today's overall P&L:", e);
+      } finally {
+        isRefreshingAccountDailyPnl = false;
       }
     }
 
@@ -7109,7 +7116,7 @@
         }
         refreshAccountDailyPnl();
         if (!window.accountDailyPnlTimer) {
-          window.accountDailyPnlTimer = setInterval(refreshAccountDailyPnl, 60000);
+          window.accountDailyPnlTimer = setInterval(refreshAccountDailyPnl, 1000);
         }
       } else {
         // Unauthenticated State (BEFORE LOGIN)
