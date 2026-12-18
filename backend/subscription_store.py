@@ -159,7 +159,7 @@ def is_demo_account(username: str) -> bool:
 
 
 def create_demo_account(username: str, password_hash: str, display_name: str = "", created_by: str = "admin"):
-    clean = (username or "").strip().lower()
+    clean = (username or "").strip()
     if len(clean) < 3 or len(clean) > 50:
         return {"s": "error", "message": "Username must be between 3 and 50 characters."}
     conn = get_db_connection()
@@ -173,8 +173,8 @@ def create_demo_account(username: str, password_hash: str, display_name: str = "
             if cur.fetchone():
                 return {"s": "error", "message": "A signup is already pending for this username."}
             cur.execute(
-                "INSERT INTO users (username, password, display_name, client_id, token) VALUES (%s, %s, %s, %s, %s)",
-                (clean, password_hash, (display_name or clean)[:100], "DEMO", token),
+                "INSERT INTO users (username, password, display_name, client_id, token, public_id, email) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (clean, password_hash, (display_name or clean)[:100], "DEMO", token, f"W{secrets.randbelow(10)}****{secrets.randbelow(100):02d}", ""),
             )
             cur.execute(
                 "INSERT INTO user_subscriptions (username, paypal_subscription_id, plan_id, status, updated_at) VALUES (%s, NULL, 'demo', 'active', NOW())",
