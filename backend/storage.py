@@ -28,10 +28,20 @@ def init_db():
             password TEXT NOT NULL,
             display_name VARCHAR(100),
             client_id VARCHAR(50),
-            token TEXT
+            token TEXT,
+            public_id VARCHAR(8),
+            email VARCHAR(254)
         );
     """)
     
+    cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id VARCHAR(8)")
+    cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)")
+    cursor.execute("""
+        UPDATE users
+        SET public_id = 'W' || floor(random() * 10)::int::text || '****' || lpad(floor(random() * 100)::int::text, 2, '0')
+        WHERE public_id IS NULL OR public_id = ''
+    """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_positions (
             id SERIAL PRIMARY KEY,
@@ -159,12 +169,13 @@ class Database:
             return {"s": "error", "message": "Username already exists"}
         
         token = secrets.token_hex(32)
+        public_id = f"W{secrets.randbelow(10)}****{secrets.randbelow(100):02d}"
         conn = get_db_connection()
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "INSERT INTO users (username, password, display_name, client_id, token) VALUES (%s, %s, %s, %s, %s)",
-                (clean_user, password if is_password_hash(password) else hash_password(password), display_name or clean_user, client_id or "XH01499", token)
+                "INSERT INTO users (username, password, display_name, client_id, token, public_id, email) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (clean_user, password if is_password_hash(password) else hash_password(password), display_name or clean_user, client_id or "XH01499", token, public_id, "")
             )
             conn.commit()
         except Exception as e:
@@ -182,7 +193,9 @@ class Database:
             "user": {
                 "username": clean_user,
                 "display_name": display_name or clean_user,
-                "client_id": client_id or "XH01499"
+                "client_id": client_id or "XH01499",
+                "public_id": public_id,
+                "email": ""
             }
         }
 
@@ -230,7 +243,7 @@ class Database:
                 return self.get_user(clean_user)
         return None
 
-    def update_user_credentials(self, username: str, password: str = "", display_name: str = "", client_id: str = ""):
+    def update_user_credentials(self, username: str, password: str = "", display_name: str = "", client_id: str = "", email: Optional[str] = None):
         clean_user = username.strip().lower()
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -246,7 +259,10 @@ class Database:
         if client_id:
             updates.append("client_id = %s")
             params.append(client_id)
-            
+        if email is not None:
+            updates.append("email = %s")
+            params.append(email.strip().lower())
+
         if updates:
             params.append(clean_user)
             query = f"UPDATE users SET {', '.join(updates)} WHERE username = %s"
