@@ -327,6 +327,18 @@ def admin_set_demo_account_status(username: str, enabled: bool = Query(...), _: 
     return {"s": "ok", "username": username.strip().lower(), "enabled": enabled}
 
 
+@app.delete("/api/admin/demo-accounts/{username}")
+def admin_delete_demo_account(username: str, _: None = Depends(require_admin_key)):
+    deleted = subscription_store.delete_demo_account(username)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Demo account not found.")
+    return {
+        "s": "ok",
+        "username": username.strip().lower(),
+        "message": "Demo account and all associated data permanently deleted.",
+    }
+
+
 # ------------------ STATUS & SYSTEM ------------------
 @app.get("/api/status")
 @app.get("/api/health")
