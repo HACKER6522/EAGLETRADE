@@ -819,6 +819,54 @@ def get_account_pnl_history(
     }
 
 
+@app.post("/api/account/pnl-snapshot")
+def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user)):
+    try:
+        funds = virtual_engine.get_funds_for_user(username)
+        daily_rows = db.get_daily_pnl_history(username=username, days_limit=365)
+        closed_today = virtual_engine.get_closed_positions_today_for_user(username)
+        realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
+        daily_pnl = round(realized_today + float(funds.get("unrealized_pnl") or 0), 2)
+        snapshot = {
+            "saved_at": datetime.now(ACCESS_TZ).isoformat(),
+            "funds": {
+                "available_cash": float(funds.get("available_cash") or 0),
+                "used_margin": float(funds.get("used_margin") or 0),
+                "realized_pnl": float(funds.get("realized_pnl") or 0),
+                "unrealized_pnl": float(funds.get("unrealized_pnl") or 0),
+                "total_value": float(funds.get("total_value") or 0),
+            },
+            "overall_pnl": round(float(funds.get("realized_pnl") or 0) + float(funds.get("unrealized_pnl") or 0), 2),
+            "today_pnl": daily_pnl,
+            "daily_pnl": daily_rows,
+        }
+        db.save_pnl_snapshot(username, snapshot)
+        return {"s": "ok", "message": "Account balance and PNL snapshot saved", "saved_at": snapshot["saved_at"]}
+    except Exception as exc:
+        logger.error("Saving PNL snapshot failed for %s: %s", username, exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to save PNL snapshot")
+
+
+@app.post("/api/account/pnl-snapshot/restore")
+def restore_account_pnl_snapshot(username: str = Depends(require_authenticated_user)):
+    try:
+        snapshot = db.get_saved_pnl_snapshot(username)
+        if not snapshot:
+            raise HTTPException(status_code=404, detail="No saved PNL snapshot found. Click Save PNL first.")
+        db.restore_pnl_snapshot(username, snapshot)
+        return {
+            "s": "ok",
+            "message": "Saved balance and PNL history restored",
+            "saved_at": snapshot.get("saved_at"),
+            "snapshot": snapshot,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Restoring PNL snapshot failed for %s: %s", username, exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to restore saved PNL snapshot")
+
+
 # ------------------ FRONTEND MOUNT ------------------
 if FRONTEND_DIR.exists():
     @app.get("/admin/demo-accounts", include_in_schema=False)
