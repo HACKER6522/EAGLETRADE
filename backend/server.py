@@ -673,9 +673,8 @@ def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
         funds = virtual_engine.get_funds_for_user(username)
         unrealized_now = float(funds.get("unrealized_pnl") or 0)
         total_today = round(realized_today + unrealized_now, 2)
-        temporary_override = db.get_temporary_account_override(username)
-        if temporary_override:
-            total_today = round(float(temporary_override["overall_pnl"]), 2)
+        # Daily PNL is always calculated from today's actual closed and open PNL.
+        # The temporary account-level starting PNL must not freeze this value.
         return {
             "s": "ok",
             "date": datetime.now(ACCESS_TZ).date().isoformat(),

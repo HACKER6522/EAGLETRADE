@@ -1797,11 +1797,23 @@ class VirtualTradingEngine:
         }
         temporary_override = db.get_temporary_account_override(username)
         if temporary_override:
-            # Preserve the existing UI's realized + unrealized PNL calculation.
-            result["realized_pnl"] = round(float(temporary_override["overall_pnl"]), 2)
-            result["unrealized_pnl"] = 0.0
-            result["overall_pnl"] = round(float(temporary_override["overall_pnl"]), 2)
-            result["total_value"] = round(float(temporary_override["account_balance"]), 2)
+            # Treat the temporary PNL as a starting baseline, not a frozen value.
+            # Live realized and unrealized PNL continue to move normally from here.
+            pnl_baseline = float(temporary_override["overall_pnl"])
+            live_realized = float(result["realized_pnl"])
+            live_unrealized = float(result["unrealized_pnl"])
+            live_overall_pnl = round(pnl_baseline + live_realized + live_unrealized, 2)
+            result["realized_pnl"] = round(pnl_baseline + live_realized, 2)
+            result["unrealized_pnl"] = round(live_unrealized, 2)
+            result["overall_pnl"] = live_overall_pnl
+            # Keep the temporary balance as the starting balance and move it
+            # by the live PNL change since the temporary baseline was applied.
+            result["total_value"] = round(
+                float(temporary_override["account_balance"])
+                + live_realized
+                + live_unrealized,
+                2,
+            )
             result["temporary_override_expires_at"] = temporary_override["expires_at"].isoformat()
         return result
 
