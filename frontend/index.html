@@ -1594,7 +1594,7 @@
             </h3>
             <div class="flex flex-wrap items-center gap-1.5">
               <button onclick="saveCurrentPnlSnapshot()" class="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="save" class="w-3 h-3"></i> Save PNL</button>
-              <button onclick="showSavedPnlSnapshot()" class="text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="history" class="w-3 h-3"></i> Reset</button>
+              <button onclick="saveAndShowPnlBeforeReset()" class="text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="history" class="w-3 h-3"></i> Reset</button>
               <button onclick="hardResetVirtualFunds()" class="text-[11px] font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="refresh-ccw" class="w-3 h-3"></i> Hard Reset ₹10 Lakhs</button>
             </div>
           </div>
@@ -3970,10 +3970,27 @@
         const d = await res.json();
         if (d.s !== 'ok' || !d.data) return;
 
-        const data = d.data;
-        const summary = data.summary || {};
-        const days = data.days || [];
-        const monthly = data.monthly || [];
+        const rawData = d.data;
+        const days = Array.isArray(rawData) ? rawData : (rawData.days || []);
+        const profits = days.filter(day => Number(day.pnl || 0) > 0);
+        const losses = days.filter(day => Number(day.pnl || 0) < 0);
+        const bestDay = days.reduce((best, day) => Number(day.pnl || 0) > Number(best.pnl || 0) ? day : best, {pnl: 0});
+        const worstDay = days.reduce((worst, day) => Number(day.pnl || 0) < Number(worst.pnl || 0) ? day : worst, {pnl: 0});
+        const summary = rawData.summary || {
+          total_pnl: days.reduce((sum, day) => sum + Number(day.pnl || 0), 0),
+          total_trading_days: days.length,
+          profit_days_count: profits.length,
+          loss_days_count: losses.length,
+          win_rate: days.length ? Math.round(profits.length / days.length * 100) : 0,
+          max_profit: Number(bestDay.pnl || 0), max_profit_date: bestDay.date || '-',
+          max_loss: Number(worstDay.pnl || 0), max_loss_date: worstDay.date || '-'
+        };
+        const monthly = rawData.monthly || Object.values(days.reduce((groups, day) => {
+          const month = String(day.date || '').slice(0, 7) || 'Unknown';
+          if (!groups[month]) groups[month] = {month, pnl: 0};
+          groups[month].pnl += Number(day.pnl || 0);
+          return groups;
+        }, {}));
 
         // Update Range Button Highlight
         document.querySelectorAll('.pnl-range-btn').forEach(btn => {
@@ -7749,44 +7766,43 @@
     }
 
     async function saveCurrentPnlSnapshot() {
-      if (!getAuthToken()) { showToast('Please sign in to save PNL', 'info'); openAuthModal('login'); return; }
+      if (!getAuthToken()) { showToast('Please sign in to save PNL', 'info'); openAuthModal('login'); return false; }
       try {
-        const [historyRes, fundsRes, dailyRes] = await Promise.all([
-          fetch('/api/account/pnl-history?range=1y', { headers: getAuthHeaders() }),
-          fetch('/api/funds', { headers: getAuthHeaders() }),
-          fetch('/api/account/daily-pnl', { headers: getAuthHeaders() })
-        ]);
-        if ([historyRes, fundsRes, dailyRes].some(res => res.status === 401)) {
+        const res = await fetch('/api/account/pnl-snapshot', {
+          method: 'POST', headers: getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          clearAuthSession(); showToast('Session expired. Please sign in.', 'error'); openAuthModal('login'); return false;
+        }
+        if (!res.ok) throw new Error(data.detail || 'Unable to save PNL snapshot');
+        showToast(data.message || 'Balance and all available PNL saved', 'success');
+        return true;
+      } catch (e) {
+        showToast(e.message || 'Unable to save PNL', 'error');
+        return false;
+      }
+    }
+
+    async function saveAndShowPnlBeforeReset() {
+      if (!getAuthToken()) { showToast('Please sign in to restore saved PNL', 'info'); openAuthModal('login'); return; }
+      if (!window.confirm('Restore the last saved balance and PNL history? Current balance and daily PNL history will be replaced.')) return;
+      try {
+        const res = await fetch('/api/account/pnl-snapshot/restore', {
+          method: 'POST', headers: getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
           clearAuthSession(); showToast('Session expired. Please sign in.', 'error'); openAuthModal('login'); return;
         }
-        if (!historyRes.ok || !fundsRes.ok || !dailyRes.ok) throw new Error('Could not load the latest PNL data');
-        const history = await historyRes.json(), fundsResponse = await fundsRes.json(), daily = await dailyRes.json();
-        const funds = fundsResponse.data || {};
-        const historyData = history.data || {};
-        const days = Array.isArray(historyData) ? historyData : (historyData.days || []);
-        const totalPnl = days.reduce((sum, day) => sum + Number(day.pnl || 0), 0);
-        const profits = days.filter(day => Number(day.pnl || 0) > 0);
-        const losses = days.filter(day => Number(day.pnl || 0) < 0);
-        const best = days.reduce((value, day) => Number(day.pnl || 0) > Number(value.pnl || 0) ? day : value, {pnl: 0});
-        const worst = days.reduce((value, day) => Number(day.pnl || 0) < Number(value.pnl || 0) ? day : value, {pnl: 0});
-        const computedSummary = {
-          total_pnl: totalPnl, total_trading_days: days.length,
-          profit_days_count: profits.length, loss_days_count: losses.length,
-          win_rate: days.length ? Math.round(profits.length / days.length * 100) : 0,
-          max_profit: Number(best.pnl || 0), max_profit_date: best.date || '-',
-          max_loss: Number(worst.pnl || 0), max_loss_date: worst.date || '-'
-        };
-        const snapshot = {
-          savedAt: new Date().toISOString(), username: getActiveUsername(),
-          balance: Number(funds.total_value ?? funds.available_cash ?? 0),
-          overallPnl: Number(funds.realized_pnl || 0) + Number(funds.unrealized_pnl || 0),
-          dailyPnl: Number(daily.total_pnl ?? (Number(daily.realized_pnl || 0) + Number(daily.unrealized_pnl || 0))),
-          summary: historyData.summary || computedSummary,
-          days, monthly: historyData.monthly || []
-        };
-        localStorage.setItem(pnlSnapshotStorageKey(), JSON.stringify(snapshot));
-        showToast('All available PNL details saved on this device', 'success');
-      } catch (e) { showToast(e.message || 'Unable to save PNL', 'error'); }
+        if (!res.ok) throw new Error(data.detail || 'Unable to restore saved PNL');
+        showToast(data.message || 'Saved balance and PNL restored', 'success');
+        await refreshFunds();
+        await loadAccountPnlHistory('1y');
+        await loadDockContent();
+      } catch (e) {
+        showToast(e.message || 'Restore failed', 'error');
+      }
     }
 
     function showSavedPnlSnapshot() {
