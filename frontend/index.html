@@ -1453,8 +1453,8 @@
             </div>
           </div>
           <div class="flex items-center justify-center gap-2">
-            <button type="button" class="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-emerald-500/40 text-emerald-400 bg-emerald-500/5 hover:bg-emerald-500/10">Deposit</button>
-            <button type="button" class="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-rose-500/40 text-rose-400 bg-rose-500/5 hover:bg-rose-500/10">Withdraw</button>
+            <button type="button" onclick="adjustVirtualFunds('deposit')" class="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-emerald-500/40 text-emerald-400 bg-emerald-500/5 hover:bg-emerald-500/10 cursor-pointer">Deposit</button>
+            <button type="button" onclick="adjustVirtualFunds('withdraw')" class="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-rose-500/40 text-rose-400 bg-rose-500/5 hover:bg-rose-500/10 cursor-pointer">Withdraw</button>
             <button type="button" class="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-sky-500/40 text-sky-400 bg-sky-500/5 hover:bg-sky-500/10">Refer &amp; Earn</button>
             <button type="button" class="px-3 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-500/40 text-slate-300 bg-slate-500/5 hover:bg-slate-500/10">Contact Us</button>
           </div>
@@ -7703,6 +7703,42 @@
         refreshFunds();
       } catch (e) {
         showToast('Close all failed', 'error');
+      }
+    }
+
+    async function adjustVirtualFunds(action) {
+      if (!['deposit', 'withdraw'].includes(action)) return;
+      if (!getAuthToken()) {
+        showToast('Please sign in to manage virtual funds', 'info');
+        openAuthModal('login');
+        return;
+      }
+      const label = action === 'deposit' ? 'Deposit' : 'Withdraw';
+      const rawAmount = window.prompt(`${label} amount (₹):`);
+      if (rawAmount === null) return;
+      const amount = Number(String(rawAmount).replace(/,/g, '').trim());
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Enter a valid amount greater than zero', 'error');
+        return;
+      }
+      try {
+        const res = await fetch(`/api/virtual/${action}`, {
+          method: 'POST',
+          headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          clearAuthSession();
+          showToast('Session expired. Please sign in.', 'error');
+          openAuthModal('login');
+          return;
+        }
+        if (!res.ok) throw new Error(data.detail || data.message || `${label} failed`);
+        showToast(data.message || `Virtual funds ${action}ed successfully`, 'success');
+        await refreshFunds();
+      } catch (e) {
+        showToast(e.message || `${label} failed`, 'error');
       }
     }
 
