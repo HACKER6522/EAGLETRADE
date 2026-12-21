@@ -7749,7 +7749,7 @@
     }
 
     async function saveCurrentPnlSnapshot() {
-      if (!getAuthToken()) { showToast('Please sign in to save PNL', 'info'); openAuthModal('login'); return; }
+      if (!getAuthToken()) { showToast('Please sign in to save PNL', 'info'); openAuthModal('login'); return false; }
       try {
         const [historyRes, fundsRes, dailyRes] = await Promise.all([
           fetch('/api/account/pnl-history?range=1y', { headers: getAuthHeaders() }),
@@ -7757,7 +7757,7 @@
           fetch('/api/account/daily-pnl', { headers: getAuthHeaders() })
         ]);
         if ([historyRes, fundsRes, dailyRes].some(res => res.status === 401)) {
-          clearAuthSession(); showToast('Session expired. Please sign in.', 'error'); openAuthModal('login'); return;
+          clearAuthSession(); showToast('Session expired. Please sign in.', 'error'); openAuthModal('login'); return false;
         }
         if (!historyRes.ok || !fundsRes.ok || !dailyRes.ok) throw new Error('Could not load the latest PNL data');
         const history = await historyRes.json(), fundsResponse = await fundsRes.json(), daily = await dailyRes.json();
