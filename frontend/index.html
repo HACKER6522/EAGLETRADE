@@ -3970,10 +3970,27 @@
         const d = await res.json();
         if (d.s !== 'ok' || !d.data) return;
 
-        const data = d.data;
-        const summary = data.summary || {};
-        const days = data.days || [];
-        const monthly = data.monthly || [];
+        const rawData = d.data;
+        const days = Array.isArray(rawData) ? rawData : (rawData.days || []);
+        const profits = days.filter(day => Number(day.pnl || 0) > 0);
+        const losses = days.filter(day => Number(day.pnl || 0) < 0);
+        const bestDay = days.reduce((best, day) => Number(day.pnl || 0) > Number(best.pnl || 0) ? day : best, {pnl: 0});
+        const worstDay = days.reduce((worst, day) => Number(day.pnl || 0) < Number(worst.pnl || 0) ? day : worst, {pnl: 0});
+        const summary = rawData.summary || {
+          total_pnl: days.reduce((sum, day) => sum + Number(day.pnl || 0), 0),
+          total_trading_days: days.length,
+          profit_days_count: profits.length,
+          loss_days_count: losses.length,
+          win_rate: days.length ? Math.round(profits.length / days.length * 100) : 0,
+          max_profit: Number(bestDay.pnl || 0), max_profit_date: bestDay.date || '-',
+          max_loss: Number(worstDay.pnl || 0), max_loss_date: worstDay.date || '-'
+        };
+        const monthly = rawData.monthly || Object.values(days.reduce((groups, day) => {
+          const month = String(day.date || '').slice(0, 7) || 'Unknown';
+          if (!groups[month]) groups[month] = {month, pnl: 0};
+          groups[month].pnl += Number(day.pnl || 0);
+          return groups;
+        }, {}));
 
         // Update Range Button Highlight
         document.querySelectorAll('.pnl-range-btn').forEach(btn => {
