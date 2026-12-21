@@ -209,6 +209,40 @@ def list_demo_accounts():
         conn.close()
 
 
+def delete_demo_account(username: str) -> bool:
+    """Permanently delete a demo account and all user-owned records in one transaction.
+
+    The users row is the parent for the trading tables; their ON DELETE CASCADE
+    constraints remove funds, positions, orders, daily P&L, snapshots and overrides.
+    Demo/subscription metadata is also linked with ON DELETE CASCADE.
+    """
+    clean = (username or "").strip().lower()
+    if not clean:
+        return False
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            # Restrict deletion to accounts explicitly marked as demo accounts.
+            cur.execute(
+                "SELECT username FROM demo_accounts WHERE LOWER(username) = LOWER(%s) FOR UPDATE",
+                (clean,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return False
+            cur.execute("DELETE FROM users WHERE LOWER(username) = LOWER(%s)", (clean,))
+            deleted = cur.rowcount > 0
+            if not deleted:
+                raise RuntimeError("Demo account record exists but its user record could not be deleted.")
+        conn.commit()
+        return deleted
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def set_demo_account_enabled(username: str, enabled: bool) -> bool:
     clean = (username or "").strip().lower()
     conn = get_db_connection()

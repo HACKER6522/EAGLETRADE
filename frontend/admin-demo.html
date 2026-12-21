@@ -63,7 +63,9 @@ async function load(){
    tr.append(el('td',account.created_at?new Date(account.created_at).toLocaleString():'—'));
    const actionTd=document.createElement('td'),btn=el('button',account.enabled?'Disable':'Enable');btn.className=account.enabled?'danger':'secondary';
    btn.addEventListener('click',async()=>{btn.disabled=true;try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username)+'?enabled='+(account.enabled?'false':'true'),{method:'PATCH'});message('Account status updated.','ok');await load();}catch(e){message(e.message,'error');btn.disabled=false;}});
-   actionTd.append(btn);tr.append(actionTd);tbody.append(tr);
+   const deleteBtn=el('button','Delete permanently');deleteBtn.className='danger';
+   deleteBtn.addEventListener('click',async()=>{if(!window.confirm('PERMANENTLY DELETE demo account "'+account.username+'" and ALL associated data (funds, positions, orders, trades and P&L history)? This cannot be undone.'))return;deleteBtn.disabled=true;try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username),{method:'DELETE'});message('Demo account and all associated data permanently deleted.','ok');await load();}catch(e){message(e.message,'error');deleteBtn.disabled=false;}});
+   actionTd.append(btn,deleteBtn);tr.append(actionTd);tbody.append(tr);
   }message('Loaded '+result.accounts.length+' demo account(s).','ok');
  }catch(e){message(e.message,'error');}
 }
