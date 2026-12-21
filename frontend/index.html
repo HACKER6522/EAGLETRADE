@@ -1594,7 +1594,7 @@
             </h3>
             <div class="flex flex-wrap items-center gap-1.5">
               <button onclick="saveCurrentPnlSnapshot()" class="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="save" class="w-3 h-3"></i> Save PNL</button>
-              <button onclick="showSavedPnlSnapshot()" class="text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="history" class="w-3 h-3"></i> Reset</button>
+              <button onclick="saveAndShowPnlBeforeReset()" class="text-[11px] font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="history" class="w-3 h-3"></i> Reset</button>
               <button onclick="hardResetVirtualFunds()" class="text-[11px] font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"><i data-lucide="refresh-ccw" class="w-3 h-3"></i> Hard Reset ₹10 Lakhs</button>
             </div>
           </div>
@@ -7787,6 +7787,12 @@
         localStorage.setItem(pnlSnapshotStorageKey(), JSON.stringify(snapshot));
         showToast('All available PNL details saved on this device', 'success');
       } catch (e) { showToast(e.message || 'Unable to save PNL', 'error'); }
+    }
+
+    async function saveAndShowPnlBeforeReset() {
+      await saveCurrentPnlSnapshot();
+      const saved = localStorage.getItem(pnlSnapshotStorageKey());
+      if (saved) showSavedPnlSnapshot();
     }
 
     function showSavedPnlSnapshot() {
