@@ -827,6 +827,9 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
         closed_today = virtual_engine.get_closed_positions_today_for_user(username)
         realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
         daily_pnl = round(realized_today + float(funds.get("unrealized_pnl") or 0), 2)
+        today_key = datetime.now(ACCESS_TZ).date().isoformat()
+        daily_rows = [row for row in daily_rows if str(row.get("date")) != today_key]
+        daily_rows.insert(0, {"date": today_key, "pnl": daily_pnl, "order_count": len(closed_today)})
         snapshot = {
             "saved_at": datetime.now(ACCESS_TZ).isoformat(),
             "funds": {
