@@ -37,29 +37,6 @@ def startup_subscription_tables():
     except Exception as exc:
         logger.error("Subscription tables could not be initialized: %s", exc)
 
-    # One-day virtual-account override requested for Sonu Sharma on 21 Dec 2026.
-    # It is stored per user and automatically stops being returned after midnight IST.
-    try:
-        override_day = datetime(2026, 12, 21, tzinfo=ACCESS_TZ).date()
-        now_ist = datetime.now(ACCESS_TZ)
-        if now_ist.date() == override_day:
-            expires_at = datetime.combine(
-                override_day + timedelta(days=1), time.min, tzinfo=ACCESS_TZ
-            )
-            matched_username = db.set_temporary_account_override_for_display_name(
-                "Sonu Sharma",
-                account_balance=1054050.00,
-                overall_pnl=17565.00,
-                expires_at=expires_at,
-            )
-            logger.info(
-                "Temporary account values enabled for %s until %s",
-                matched_username, expires_at.isoformat()
-            )
-    except Exception as exc:
-        logger.warning("Temporary Sonu Sharma account override was not enabled: %s", exc)
-
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -673,9 +650,6 @@ def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
         funds = virtual_engine.get_funds_for_user(username)
         unrealized_now = float(funds.get("unrealized_pnl") or 0)
         total_today = round(realized_today + unrealized_now, 2)
-        temporary_override = db.get_temporary_account_override(username)
-        if temporary_override:
-            total_today = round(float(temporary_override["overall_pnl"]), 2)
         return {
             "s": "ok",
             "date": datetime.now(ACCESS_TZ).date().isoformat(),
