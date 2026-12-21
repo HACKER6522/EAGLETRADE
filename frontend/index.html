@@ -7751,48 +7751,41 @@
     async function saveCurrentPnlSnapshot() {
       if (!getAuthToken()) { showToast('Please sign in to save PNL', 'info'); openAuthModal('login'); return false; }
       try {
-        const [historyRes, fundsRes, dailyRes] = await Promise.all([
-          fetch('/api/account/pnl-history?range=1y', { headers: getAuthHeaders() }),
-          fetch('/api/funds', { headers: getAuthHeaders() }),
-          fetch('/api/account/daily-pnl', { headers: getAuthHeaders() })
-        ]);
-        if ([historyRes, fundsRes, dailyRes].some(res => res.status === 401)) {
+        const res = await fetch('/api/account/pnl-snapshot', {
+          method: 'POST', headers: getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
           clearAuthSession(); showToast('Session expired. Please sign in.', 'error'); openAuthModal('login'); return false;
         }
-        if (!historyRes.ok || !fundsRes.ok || !dailyRes.ok) throw new Error('Could not load the latest PNL data');
-        const history = await historyRes.json(), fundsResponse = await fundsRes.json(), daily = await dailyRes.json();
-        const funds = fundsResponse.data || {};
-        const historyData = history.data || {};
-        const days = Array.isArray(historyData) ? historyData : (historyData.days || []);
-        const totalPnl = days.reduce((sum, day) => sum + Number(day.pnl || 0), 0);
-        const profits = days.filter(day => Number(day.pnl || 0) > 0);
-        const losses = days.filter(day => Number(day.pnl || 0) < 0);
-        const best = days.reduce((value, day) => Number(day.pnl || 0) > Number(value.pnl || 0) ? day : value, {pnl: 0});
-        const worst = days.reduce((value, day) => Number(day.pnl || 0) < Number(value.pnl || 0) ? day : value, {pnl: 0});
-        const computedSummary = {
-          total_pnl: totalPnl, total_trading_days: days.length,
-          profit_days_count: profits.length, loss_days_count: losses.length,
-          win_rate: days.length ? Math.round(profits.length / days.length * 100) : 0,
-          max_profit: Number(best.pnl || 0), max_profit_date: best.date || '-',
-          max_loss: Number(worst.pnl || 0), max_loss_date: worst.date || '-'
-        };
-        const snapshot = {
-          savedAt: new Date().toISOString(), username: getActiveUsername(),
-          balance: Number(funds.total_value ?? funds.available_cash ?? 0),
-          overallPnl: Number(funds.realized_pnl || 0) + Number(funds.unrealized_pnl || 0),
-          dailyPnl: Number(daily.total_pnl ?? (Number(daily.realized_pnl || 0) + Number(daily.unrealized_pnl || 0))),
-          summary: historyData.summary || computedSummary,
-          days, monthly: historyData.monthly || []
-        };
-        localStorage.setItem(pnlSnapshotStorageKey(), JSON.stringify(snapshot));
-        showToast('All available PNL details saved on this device', 'success');
-      } catch (e) { showToast(e.message || 'Unable to save PNL', 'error'); }
+        if (!res.ok) throw new Error(data.detail || 'Unable to save PNL snapshot');
+        showToast(data.message || 'Balance and all available PNL saved', 'success');
+        return true;
+      } catch (e) {
+        showToast(e.message || 'Unable to save PNL', 'error');
+        return false;
+      }
     }
 
     async function saveAndShowPnlBeforeReset() {
-      await saveCurrentPnlSnapshot();
-      const saved = localStorage.getItem(pnlSnapshotStorageKey());
-      if (saved) showSavedPnlSnapshot();
+      if (!getAuthToken()) { showToast('Please sign in to restore saved PNL', 'info'); openAuthModal('login'); return; }
+      if (!window.confirm('Restore the last saved balance and PNL history? Current balance and daily PNL history will be replaced.')) return;
+      try {
+        const res = await fetch('/api/account/pnl-snapshot/restore', {
+          method: 'POST', headers: getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          clearAuthSession(); showToast('Session expired. Please sign in.', 'error'); openAuthModal('login'); return;
+        }
+        if (!res.ok) throw new Error(data.detail || 'Unable to restore saved PNL');
+        showToast(data.message || 'Saved balance and PNL restored', 'success');
+        await refreshFunds();
+        await loadAccountPnlHistory('1y');
+        await loadDockContent();
+      } catch (e) {
+        showToast(e.message || 'Restore failed', 'error');
+      }
     }
 
     function showSavedPnlSnapshot() {
