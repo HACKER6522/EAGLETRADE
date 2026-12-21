@@ -6149,7 +6149,10 @@
           if (accountBalanceEl) accountBalanceEl.innerText = `₹ ${accountBalance.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
           const real = Number(r.data.realized_pnl || 0);
           const unreal = Number(r.data.unrealized_pnl || 0);
-          const pnl = real + unreal;
+          // The server includes the temporary starting PNL baseline in overall_pnl.
+          const pnl = Number.isFinite(Number(r.data.overall_pnl))
+            ? Number(r.data.overall_pnl)
+            : real + unreal;
           const pnlColor = pnl >= 0 ? 'text-emerald-400' : 'text-danger';
           const pnlSign = pnl >= 0 ? '+' : '';
 
