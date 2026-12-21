@@ -89,15 +89,6 @@ def init_db():
         )
     """)
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS temporary_account_overrides (
-            username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
-            account_balance DOUBLE PRECISION NOT NULL,
-            overall_pnl DOUBLE PRECISION NOT NULL,
-            expires_at TIMESTAMPTZ NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-    """)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_funds (
@@ -501,58 +492,6 @@ class Database:
         except Exception:
             conn.rollback()
             raise
-        finally:
-            conn.close()
-
-    def set_temporary_account_override_for_display_name(
-        self, display_name: str, account_balance: float, overall_pnl: float, expires_at
-    ):
-        """Persist a short-lived account-value override for one uniquely matched user."""
-        clean_name = display_name.strip().lower()
-        conn = get_db_connection()
-        try:
-            with conn.cursor() as cursor:
-                cursor.execute("""
-                    SELECT username FROM users
-                    WHERE LOWER(username) = %s OR LOWER(COALESCE(display_name, '')) = %s
-                    ORDER BY username LIMIT 2
-                """, (clean_name, clean_name))
-                matches = cursor.fetchall()
-                if len(matches) != 1:
-                    raise ValueError(
-                        f"Expected exactly one account matching '{display_name}', found {len(matches)}"
-                    )
-                username = matches[0]["username"]
-                cursor.execute("""
-                    INSERT INTO temporary_account_overrides
-                        (username, account_balance, overall_pnl, expires_at, created_at)
-                    VALUES (%s, %s, %s, %s, NOW())
-                    ON CONFLICT (username) DO UPDATE SET
-                        account_balance = EXCLUDED.account_balance,
-                        overall_pnl = EXCLUDED.overall_pnl,
-                        expires_at = EXCLUDED.expires_at,
-                        created_at = NOW()
-                """, (username, float(account_balance), float(overall_pnl), expires_at))
-            conn.commit()
-            return username
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-
-    def get_temporary_account_override(self, username: str):
-        clean_user = username.strip().lower()
-        conn = get_db_connection()
-        try:
-            with conn.cursor() as cursor:
-                cursor.execute("""
-                    SELECT account_balance, overall_pnl, expires_at
-                    FROM temporary_account_overrides
-                    WHERE LOWER(username) = %s AND expires_at > NOW()
-                """, (clean_user,))
-                row = cursor.fetchone()
-                return dict(row) if row else None
         finally:
             conn.close()
 
