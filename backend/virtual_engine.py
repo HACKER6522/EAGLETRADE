@@ -1795,14 +1795,6 @@ class VirtualTradingEngine:
             "unrealized_pnl": round(unrealized, 2),
             "total_value": round(available_cash + calculated_used_margin + unrealized, 2),
         }
-        temporary_override = db.get_temporary_account_override(username)
-        if temporary_override:
-            # Preserve the existing UI's realized + unrealized PNL calculation.
-            result["realized_pnl"] = round(float(temporary_override["overall_pnl"]), 2)
-            result["unrealized_pnl"] = 0.0
-            result["overall_pnl"] = round(float(temporary_override["overall_pnl"]), 2)
-            result["total_value"] = round(float(temporary_override["account_balance"]), 2)
-            result["temporary_override_expires_at"] = temporary_override["expires_at"].isoformat()
         return result
 
     def check_and_expire_positions(self, username: Optional[str] = None) -> int:
