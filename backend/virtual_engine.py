@@ -1797,17 +1797,13 @@ class VirtualTradingEngine:
         }
         temporary_override = db.get_temporary_account_override(username)
         if temporary_override:
-            # Treat the temporary PNL as a starting baseline, not a frozen value.
-            # Live realized and unrealized PNL continue to move normally from here.
-            pnl_baseline = float(temporary_override["overall_pnl"])
+            # The temporary override supplies the starting account balance only.
+            # Overall PNL must reflect live realized plus live unrealized PNL,
+            # without adding the former +17,565 starting PNL value.
             live_realized = float(result["realized_pnl"])
             live_unrealized = float(result["unrealized_pnl"])
-            live_overall_pnl = round(pnl_baseline + live_realized + live_unrealized, 2)
-            result["realized_pnl"] = round(pnl_baseline + live_realized, 2)
-            result["unrealized_pnl"] = round(live_unrealized, 2)
-            result["overall_pnl"] = live_overall_pnl
-            # Keep the temporary balance as the starting balance and move it
-            # by the live PNL change since the temporary baseline was applied.
+            result["overall_pnl"] = round(live_realized + live_unrealized, 2)
+            # Preserve the temporary starting balance and move it with live PNL.
             result["total_value"] = round(
                 float(temporary_override["account_balance"])
                 + live_realized
