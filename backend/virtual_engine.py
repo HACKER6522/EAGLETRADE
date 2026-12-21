@@ -1985,6 +1985,9 @@ class VirtualTradingEngine:
         for pos in raw_positions:
             p = dict(pos)
             sym = p["symbol"]
+            # Keep every open position subscribed to the background market-data feed.
+            # Without this, the feed may never refresh its quote and MTM stays frozen.
+            self.active_watched_symbols.add(sym)
 
             # Auto-sanitize any position stored with 2026-10-02 (Gandhi Jayanti holiday) to 2026-10-01
             if p.get("expiry") in ["2026-10-02", "02 Oct 2026"]:
@@ -2001,15 +2004,34 @@ class VirtualTradingEngine:
 
             exp_str = p.get("expiry")
 
-            # Real-time dynamic option pricing from live spot index
-            live_ltp = calculate_live_option_price_for_symbol(sym, exp_str, self.quotes_cache)
-            self.quotes_cache[sym] = {
-                "symbol": sym,
-                "short_name": sym,
-                "ltp": live_ltp,
-                "change": 0.0,
-                "chg_percent": 0.0,
-            }
+            # Options are repriced from the latest underlying/option-chain data.
+            # Equities and futures must use their own live quote path; treating every
+            # instrument as an option silently assigned 100.00 when no cache existed.
+            _, _, is_option, is_future = parse_symbol_underlying_and_type(sym)
+            if is_option:
+                live_ltp = calculate_live_option_price_for_symbol(sym, exp_str, self.quotes_cache)
+                self.quotes_cache[sym] = {
+                    "symbol": sym,
+                    "short_name": sym,
+                    "ltp": live_ltp,
+                    "change": 0.0,
+                    "chg_percent": 0.0,
+                }
+            else:
+                cached_quote = self.quotes_cache.get(sym)
+                if is_future:
+                    # Futures are synthetic and track the latest underlying spot quote.
+                    live_quote = self._fetch_single_quote(sym)
+                    if live_quote:
+                        self.quotes_cache[sym] = live_quote
+                        cached_quote = live_quote
+                elif not cached_quote or cached_quote.get("is_fallback") or not cached_quote.get("ltp"):
+                    live_quote = self._fetch_single_quote(sym)
+                    if live_quote:
+                        live_quote["is_fallback"] = False
+                        self.quotes_cache[sym] = live_quote
+                        cached_quote = live_quote
+                live_ltp = float((cached_quote or {}).get("ltp") or p.get("price") or 0.0)
 
             p["ltp"] = live_ltp
             qty = p["net_qty"]
