@@ -27,7 +27,7 @@ button.secondary{background:#263247;color:var(--text)}button.danger{background:#
 <div><label for="displayName">Display name (optional)</label><input id="displayName" maxlength="100" autocomplete="off" placeholder="Demo User"></div>
 <div class="wide"><label for="password">Temporary password (minimum 8 characters)</label><input id="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
 </div><button type="submit">Create demo account</button></form></div>
-<div class="card"><h2>Existing demo accounts</h2><div class="table-wrap"><table><thead><tr><th>Username</th><th>Display name</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody id="accounts"><tr><td colspan="5" class="muted">Load accounts to view them.</td></tr></tbody></table></div></div>
+<div class="card"><h2>Existing demo accounts</h2><div class="table-wrap"><table><thead><tr><th>Username</th><th>User ID</th><th>Display name</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody id="accounts"><tr><td colspan="6" class="muted">Load accounts to view them.</td></tr></tbody></table></div></div>
 <p class="muted">Keep the admin key in Render environment variables only. Rotate it immediately if exposed.</p>
 </main><script>
 (() => {
@@ -56,9 +56,13 @@ async function load(){
   const result=await api('/api/admin/demo-accounts');
   if(!Array.isArray(result.accounts)) throw new Error('Admin API response is missing the accounts list. Expected JSON shaped like {"s":"ok","accounts":[]}. Check that the deployed frontend and backend versions match.');
   tbody.replaceChildren();
-  if(!result.accounts.length){const tr=document.createElement('tr'),td=el('td','No demo accounts yet.');td.colSpan=5;tr.append(td);tbody.append(tr);message('Connected. No demo accounts yet.','ok');return;}
+  if(!result.accounts.length){const tr=document.createElement('tr'),td=el('td','No demo accounts yet.');td.colSpan=6;tr.append(td);tbody.append(tr);message('Connected. No demo accounts yet.','ok');return;}
   for(const account of result.accounts){
-   const tr=document.createElement('tr');tr.append(el('td',account.username),el('td',account.display_name||'—'));
+   const tr=document.createElement('tr');tr.append(el('td',account.username));
+   const userIdTd=document.createElement('td');userIdTd.append(el('span',account.public_id||'—'));
+   const editIdBtn=el('button','Edit ID');editIdBtn.className='secondary';
+   editIdBtn.addEventListener('click',async()=>{const nextId=window.prompt('Enter User ID (1–8 characters):',account.public_id||'');if(nextId===null)return;const cleanId=nextId.trim();if(!cleanId||cleanId.length>8||!/^[A-Za-z0-9_*.-]+$/.test(cleanId)){message('User ID must be 1–8 characters and may contain letters, numbers, underscore, asterisk, dot or hyphen.','error');return;}editIdBtn.disabled=true;try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username)+'/user-id?user_id='+encodeURIComponent(cleanId),{method:'PATCH'});message('User ID updated.','ok');await load();}catch(e){message(e.message,'error');editIdBtn.disabled=false;}});
+   userIdTd.append(editIdBtn);tr.append(userIdTd,el('td',account.display_name||'—'));
    const statusTd=document.createElement('td'),pill=el('span',account.enabled?'Enabled':'Disabled');pill.className='pill '+(account.enabled?'on':'off');statusTd.append(pill);tr.append(statusTd);
    tr.append(el('td',account.created_at?new Date(account.created_at).toLocaleString():'—'));
    const actionTd=document.createElement('td'),btn=el('button',account.enabled?'Disable':'Enable');btn.className=account.enabled?'danger':'secondary';

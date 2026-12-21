@@ -339,6 +339,23 @@ def admin_delete_demo_account(username: str, _: None = Depends(require_admin_key
     }
 
 
+@app.patch("/api/admin/demo-accounts/{username}/user-id")
+def admin_update_demo_account_user_id(
+    username: str,
+    user_id: str = Query(..., min_length=1, max_length=8),
+    _: None = Depends(require_admin_key),
+):
+    if not re.fullmatch(r"[A-Za-z0-9_*.-]{1,8}", user_id):
+        raise HTTPException(
+            status_code=400,
+            detail="User ID must be 1–8 characters using letters, numbers, underscore, asterisk, dot or hyphen.",
+        )
+    updated = subscription_store.update_demo_account_user_id(username, user_id)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Demo account not found.")
+    return {"s": "ok", "username": username.strip().lower(), "user_id": user_id}
+
+
 # ------------------ STATUS & SYSTEM ------------------
 @app.get("/api/status")
 @app.get("/api/health")
