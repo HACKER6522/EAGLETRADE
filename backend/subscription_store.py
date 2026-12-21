@@ -200,11 +200,39 @@ def list_demo_accounts():
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT d.username, u.display_name, d.enabled, d.created_at, d.created_by
+                SELECT d.username, u.public_id, u.display_name, d.enabled, d.created_at, d.created_by
                 FROM demo_accounts d JOIN users u ON u.username = d.username
                 ORDER BY d.created_at DESC
             """)
             return [dict(row) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def update_demo_account_user_id(username: str, user_id: str) -> bool:
+    """Update the public-facing user ID for a demo account only."""
+    clean = (username or "").strip().lower()
+    clean_id = (user_id or "").strip()
+    if not clean or not clean_id or len(clean_id) > 8:
+        return False
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE users
+                SET public_id = %s
+                WHERE LOWER(username) = LOWER(%s)
+                  AND EXISTS (
+                      SELECT 1 FROM demo_accounts d
+                      WHERE LOWER(d.username) = LOWER(users.username)
+                  )
+            """, (clean_id, clean))
+            changed = cur.rowcount > 0
+        conn.commit()
+        return changed
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
