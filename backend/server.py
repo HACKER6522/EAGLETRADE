@@ -87,6 +87,10 @@ class RestorePayload(BaseModel):
     client_id: Optional[str] = ""
 
 
+class VirtualFundsAdjustmentPayload(BaseModel):
+    amount: float
+
+
 class OrderPayload(BaseModel):
     symbol: str
     qty: int
@@ -657,6 +661,34 @@ def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
     except Exception as e:
         logger.error(f"Error calculating daily P&L for {username}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to calculate today's P&L")
+
+
+@app.post("/api/virtual/deposit")
+def deposit_virtual_funds(payload: VirtualFundsAdjustmentPayload, username: str = Depends(require_authenticated_user)):
+    if not payload.amount or payload.amount <= 0:
+        raise HTTPException(status_code=400, detail="Enter an amount greater than zero")
+    try:
+        db.adjust_funds(username, round(payload.amount, 2), "deposit")
+        return {"s": "ok", "message": f"₹{payload.amount:,.2f} added to virtual funds"}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error("Virtual deposit failed for %s: %s", username, exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to deposit virtual funds")
+
+
+@app.post("/api/virtual/withdraw")
+def withdraw_virtual_funds(payload: VirtualFundsAdjustmentPayload, username: str = Depends(require_authenticated_user)):
+    if not payload.amount or payload.amount <= 0:
+        raise HTTPException(status_code=400, detail="Enter an amount greater than zero")
+    try:
+        db.adjust_funds(username, round(payload.amount, 2), "withdraw")
+        return {"s": "ok", "message": f"₹{payload.amount:,.2f} withdrawn from virtual funds"}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error("Virtual withdrawal failed for %s: %s", username, exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to withdraw virtual funds")
 
 
 @app.post("/api/virtual/reset")
