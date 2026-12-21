@@ -1,6 +1,7 @@
 import os
 import hashlib
 import secrets
+import json
 from typing import Optional
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -80,6 +81,14 @@ def init_db():
 
 
     # Virtual-trading state used by backend/virtual_engine.py.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS saved_pnl_snapshots (
+            username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
+            snapshot JSONB NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_funds (
             username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
@@ -413,6 +422,71 @@ class Database:
                     raise ValueError(f"Trading account not found for user '{clean_user}'")
                 cursor.execute("DELETE FROM user_positions WHERE LOWER(username) = %s", (clean_user,))
                 cursor.execute("DELETE FROM user_orders WHERE LOWER(username) = %s", (clean_user,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def save_pnl_snapshot(self, username: str, snapshot: dict):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    INSERT INTO saved_pnl_snapshots (username, snapshot, updated_at)
+                    SELECT username, %s::jsonb, NOW() FROM users WHERE LOWER(username) = %s
+                    ON CONFLICT (username) DO UPDATE SET
+                        snapshot = EXCLUDED.snapshot, updated_at = NOW()
+                """, (json.dumps(snapshot), clean_user))
+                if cursor.rowcount == 0:
+                    raise ValueError(f"Trading account not found for user '{clean_user}'")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def get_saved_pnl_snapshot(self, username: str):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT snapshot FROM saved_pnl_snapshots WHERE username = %s", (clean_user,))
+                row = cursor.fetchone()
+                return dict(row["snapshot"]) if row and row.get("snapshot") else None
+        finally:
+            conn.close()
+
+    def restore_pnl_snapshot(self, username: str, snapshot: dict):
+        clean_user = username.strip().lower()
+        funds = snapshot.get("funds") or {}
+        daily_rows = snapshot.get("daily_pnl") or []
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    UPDATE user_funds
+                    SET available_cash = %s, used_margin = %s, realized_pnl = %s, updated_at = NOW()
+                    WHERE LOWER(username) = %s
+                """, (
+                    float(funds.get("available_cash") or 0),
+                    float(funds.get("used_margin") or 0),
+                    float(funds.get("realized_pnl") or 0),
+                    clean_user
+                ))
+                if cursor.rowcount == 0:
+                    raise ValueError(f"Trading account not found for user '{clean_user}'")
+                cursor.execute("DELETE FROM daily_pnl WHERE LOWER(username) = %s", (clean_user,))
+                for item in daily_rows:
+                    cursor.execute("""
+                        INSERT INTO daily_pnl (username, date, pnl, order_count)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (username, date) DO UPDATE SET
+                            pnl = EXCLUDED.pnl, order_count = EXCLUDED.order_count
+                    """, (clean_user, str(item.get("date") or ""), float(item.get("pnl") or 0), int(item.get("order_count") or 0)))
             conn.commit()
         except Exception:
             conn.rollback()
