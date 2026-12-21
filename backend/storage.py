@@ -360,6 +360,40 @@ class Database:
         finally:
             conn.close()
 
+    def adjust_funds(self, username: str, amount: float, action: str):
+        """Atomically add or withdraw virtual cash without allowing a negative balance."""
+        clean_user = username.strip().lower()
+        if action not in ("deposit", "withdraw"):
+            raise ValueError("Invalid virtual funds action")
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                if action == "deposit":
+                    cursor.execute("""
+                        UPDATE user_funds
+                        SET available_cash = available_cash + %s, updated_at = NOW()
+                        WHERE LOWER(username) = %s
+                    """, (amount, clean_user))
+                else:
+                    cursor.execute("""
+                        UPDATE user_funds
+                        SET available_cash = available_cash - %s, updated_at = NOW()
+                        WHERE LOWER(username) = %s AND available_cash >= %s
+                    """, (amount, clean_user, amount))
+                if cursor.rowcount == 0:
+                    cursor.execute("SELECT 1 FROM user_funds WHERE LOWER(username) = %s", (clean_user,))
+                    if not cursor.fetchone():
+                        raise ValueError("Trading account not found")
+                    if action == "withdraw":
+                        raise ValueError("Insufficient available virtual balance")
+                    raise ValueError("Unable to update virtual funds")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def reset_funds(self, username: str, capital: float = 1000000.0):
         clean_user = username.strip().lower()
         conn = get_db_connection()
