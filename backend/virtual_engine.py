@@ -2001,15 +2001,35 @@ class VirtualTradingEngine:
 
             exp_str = p.get("expiry")
 
-            # Real-time dynamic option pricing from live spot index
-            live_ltp = calculate_live_option_price_for_symbol(sym, exp_str, self.quotes_cache)
-            self.quotes_cache[sym] = {
-                "symbol": sym,
-                "short_name": sym,
-                "ltp": live_ltp,
-                "change": 0.0,
-                "chg_percent": 0.0,
-            }
+            # Keep every open position subscribed to the background market-data feed.
+            self.active_watched_symbols.add(sym)
+
+            # Only options use the option-chain pricing path. Equities and futures
+            # must use their own quote path to avoid the option helper's 100.00 fallback.
+            _, _, is_option, is_future = parse_symbol_underlying_and_type(sym)
+            if is_option:
+                live_ltp = calculate_live_option_price_for_symbol(sym, exp_str, self.quotes_cache)
+                self.quotes_cache[sym] = {
+                    "symbol": sym,
+                    "short_name": sym,
+                    "ltp": live_ltp,
+                    "change": 0.0,
+                    "chg_percent": 0.0,
+                }
+            else:
+                cached_quote = self.quotes_cache.get(sym)
+                if is_future:
+                    live_quote = self._fetch_single_quote(sym)
+                    if live_quote:
+                        self.quotes_cache[sym] = live_quote
+                        cached_quote = live_quote
+                elif not cached_quote or cached_quote.get("is_fallback") or not cached_quote.get("ltp"):
+                    live_quote = self._fetch_single_quote(sym)
+                    if live_quote:
+                        live_quote["is_fallback"] = False
+                        self.quotes_cache[sym] = live_quote
+                        cached_quote = live_quote
+                live_ltp = float((cached_quote or {}).get("ltp") or p.get("price") or 0.0)
 
             p["ltp"] = live_ltp
             qty = p["net_qty"]
