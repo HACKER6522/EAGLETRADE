@@ -933,6 +933,10 @@ def get_account_pnl_history(
     days_map = {"30d": 30, "3m": 90, "6m": 180, "1y": 365}
     days_limit = days_map.get(range.lower(), 365)
     history_data = db.get_manual_pnl_snapshot_history(username=clean_user, days_limit=days_limit)
+    profits = [float(item.get("pnl") or 0) for item in history_data if float(item.get("pnl") or 0) > 0]
+    losses = [float(item.get("pnl") or 0) for item in history_data if float(item.get("pnl") or 0) < 0]
+    best_day = max(history_data, key=lambda item: float(item.get("pnl") or 0), default={})
+    worst_day = min(history_data, key=lambda item: float(item.get("pnl") or 0), default={})
     return {
         "s": "ok",
         "authenticated": bool(username),
@@ -943,6 +947,13 @@ def get_account_pnl_history(
             "summary": {
                 "total_pnl": db.get_total_net_pnl(clean_user),
                 "total_trading_days": len(history_data),
+                "profit_days_count": len(profits),
+                "loss_days_count": len(losses),
+                "win_rate": round(len(profits) / len(history_data) * 100) if history_data else 0,
+                "max_profit": float(best_day.get("pnl") or 0),
+                "max_profit_date": best_day.get("date") or "-",
+                "max_loss": float(worst_day.get("pnl") or 0),
+                "max_loss_date": worst_day.get("date") or "-",
             },
         }
     }
