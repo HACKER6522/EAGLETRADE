@@ -209,6 +209,33 @@ def list_demo_accounts():
         conn.close()
 
 
+def update_demo_account_password(username: str, password_hash: str) -> bool:
+    """Replace the login hash for a demo account only; never store plaintext."""
+    clean = (username or "").strip().lower()
+    if not clean or not password_hash:
+        return False
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE users
+                SET password = %s
+                WHERE LOWER(username) = LOWER(%s)
+                  AND EXISTS (
+                      SELECT 1 FROM demo_accounts d
+                      WHERE LOWER(d.username) = LOWER(users.username)
+                  )
+            """, (password_hash, clean))
+            changed = cur.rowcount > 0
+        conn.commit()
+        return changed
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def update_demo_account_user_id(username: str, user_id: str) -> bool:
     """Update the public-facing user ID for a demo account only."""
     clean = (username or "").strip().lower()

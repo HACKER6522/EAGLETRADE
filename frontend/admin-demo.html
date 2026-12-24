@@ -27,12 +27,13 @@ button.secondary{background:#263247;color:var(--text)}button.danger{background:#
 <div><label for="displayName">Display name (optional)</label><input id="displayName" maxlength="100" autocomplete="off" placeholder="Demo User"></div>
 <div class="wide"><label for="password">Temporary password (minimum 8 characters)</label><input id="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
 </div><button type="submit">Create demo account</button></form></div>
-<div class="card"><h2>Existing demo accounts</h2><div class="table-wrap"><table><thead><tr><th>Username</th><th>User ID</th><th>Display name</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody id="accounts"><tr><td colspan="6" class="muted">Load accounts to view them.</td></tr></tbody></table></div></div>
+<div class="card"><h2>Existing demo accounts</h2><div class="table-wrap"><table><thead><tr><th>Username</th><th>User ID</th><th>Password</th><th>Display name</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody id="accounts"><tr><td colspan="6" class="muted">Load accounts to view them.</td></tr></tbody></table></div></div>
 <p class="muted">Keep the admin key in Render environment variables only. Rotate it immediately if exposed.</p>
 </main><script>
 (() => {
 const keyEl=document.getElementById('adminKey'), statusEl=document.getElementById('status'), tbody=document.getElementById('accounts');
 const key=()=>keyEl.value.trim();
+const knownPasswords=new Map();
 function message(text,kind=''){statusEl.className='notice '+kind;statusEl.textContent=text;}
 async function api(path,options={}) {
  const response=await fetch(path,{...options,headers:{'Content-Type':'application/json','Accept':'application/json','X-Admin-Key':key(),...(options.headers||{})}});
@@ -56,13 +57,30 @@ async function load(){
   const result=await api('/api/admin/demo-accounts');
   if(!Array.isArray(result.accounts)) throw new Error('Admin API response is missing the accounts list. Expected JSON shaped like {"s":"ok","accounts":[]}. Check that the deployed frontend and backend versions match.');
   tbody.replaceChildren();
-  if(!result.accounts.length){const tr=document.createElement('tr'),td=el('td','No demo accounts yet.');td.colSpan=6;tr.append(td);tbody.append(tr);message('Connected. No demo accounts yet.','ok');return;}
+  if(!result.accounts.length){const tr=document.createElement('tr'),td=el('td','No demo accounts yet.');td.colSpan=7;tr.append(td);tbody.append(tr);message('Connected. No demo accounts yet.','ok');return;}
   for(const account of result.accounts){
    const tr=document.createElement('tr');tr.append(el('td',account.username));
    const userIdTd=document.createElement('td');userIdTd.append(el('span',account.public_id||'—'));
    const editIdBtn=el('button','Edit ID');editIdBtn.className='secondary';
    editIdBtn.addEventListener('click',async()=>{const nextId=window.prompt('Enter User ID (1–8 characters):',account.public_id||'');if(nextId===null)return;const cleanId=nextId.trim();if(!cleanId||cleanId.length>8||!/^[A-Za-z0-9_*.-]+$/.test(cleanId)){message('User ID must be 1–8 characters and may contain letters, numbers, underscore, asterisk, dot or hyphen.','error');return;}editIdBtn.disabled=true;try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username)+'/user-id?user_id='+encodeURIComponent(cleanId),{method:'PATCH'});message('User ID updated.','ok');await load();}catch(e){message(e.message,'error');editIdBtn.disabled=false;}});
-   userIdTd.append(editIdBtn);tr.append(userIdTd,el('td',account.display_name||'—'));
+   userIdTd.append(editIdBtn);tr.append(userIdTd);
+   const passwordTd=document.createElement('td'),passwordInput=document.createElement('input');
+   passwordInput.type='password';passwordInput.readOnly=true;passwordInput.autocomplete='off';passwordInput.style.minWidth='130px';passwordInput.style.padding='7px';
+   const knownPassword=knownPasswords.get(account.username);passwordInput.value=knownPassword||'Not available';
+   const showPasswordBtn=el('button',knownPassword?'Show':'Reset & Show');showPasswordBtn.className='secondary';
+   showPasswordBtn.addEventListener('click',async()=>{
+    if(!knownPasswords.has(account.username)){
+     const nextPassword=window.prompt('Set a new password for '+account.username+' (8–128 characters). Existing password cannot be recovered:');
+     if(nextPassword===null)return;
+     if(nextPassword.length<8||nextPassword.length>128){message('Password must be between 8 and 128 characters.','error');return;}
+     showPasswordBtn.disabled=true;
+     try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username)+'/password',{method:'POST',body:JSON.stringify({password:nextPassword})});knownPasswords.set(account.username,nextPassword);passwordInput.value=nextPassword;passwordInput.type='text';showPasswordBtn.textContent='Hide';message('Password reset. It is visible only until this admin page is reloaded.','ok');}
+     catch(e){message(e.message,'error');showPasswordBtn.disabled=false;}
+     return;
+    }
+    const visible=passwordInput.type==='text';passwordInput.type=visible?'password':'text';showPasswordBtn.textContent=visible?'Show':'Hide';
+   });
+   passwordTd.append(passwordInput,showPasswordBtn);tr.append(passwordTd,el('td',account.display_name||'—'));
    const statusTd=document.createElement('td'),pill=el('span',account.enabled?'Enabled':'Disabled');pill.className='pill '+(account.enabled?'on':'off');statusTd.append(pill);tr.append(statusTd);
    tr.append(el('td',account.created_at?new Date(account.created_at).toLocaleString():'—'));
    const actionTd=document.createElement('td'),btn=el('button',account.enabled?'Disable':'Enable');btn.className=account.enabled?'danger':'secondary';
@@ -78,8 +96,8 @@ document.getElementById('createForm').addEventListener('submit',async event=>{
  event.preventDefault();const username=document.getElementById('username').value.trim().toLowerCase(),password=document.getElementById('password').value,display_name=document.getElementById('displayName').value.trim();
  if(!key()){message('Enter the admin key first.','error');return;}
  try{await api('/api/admin/demo-accounts',{method:'POST',body:JSON.stringify({username,password,display_name})});
- document.getElementById('password').value='';document.getElementById('username').value='';document.getElementById('displayName').value='';
- message('Demo account created. Share the username and temporary password privately.','ok');await load();
+ knownPasswords.set(username,password);document.getElementById('password').value='';document.getElementById('username').value='';document.getElementById('displayName').value='';
+ message('Demo account created. Password is visible in the Password column until this page is reloaded.','ok');await load();
  }catch(e){message(e.message,'error');}
 });
 })();
