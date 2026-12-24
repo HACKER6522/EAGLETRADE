@@ -930,7 +930,7 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
         realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
         daily_pnl, today_key = _get_or_start_today_pnl(username, funds, realized_today, len(closed_today))
         daily_rows = db.get_daily_pnl_history(username=username, days_limit=365)
-        total_net_pnl = round(sum(float(row.get("pnl") or 0) for row in daily_rows), 2)
+        total_net_pnl = db.get_total_net_pnl(username)
         snapshot = {
             "saved_at": datetime.now(ACCESS_TZ).isoformat(),
             "funds": {
@@ -943,6 +943,7 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
             "overall_pnl": round(float(funds.get("realized_pnl") or 0) + float(funds.get("unrealized_pnl") or 0), 2),
             "today_pnl": daily_pnl,
             "total_net_pnl": total_net_pnl,
+            "summary": {"total_pnl": total_net_pnl},
             "daily_pnl": daily_rows,
         }
         db.save_pnl_snapshot(username, snapshot)

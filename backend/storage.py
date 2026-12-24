@@ -756,7 +756,8 @@ class Database:
                     INSERT INTO daily_pnl (username, date, pnl, order_count)
                     SELECT username, %s, %s, %s FROM users WHERE LOWER(username) = %s
                     ON CONFLICT (username, date) DO UPDATE SET
-                        pnl = EXCLUDED.pnl, order_count = EXCLUDED.order_count
+                        pnl = CASE WHEN daily_pnl.finalized THEN daily_pnl.pnl ELSE EXCLUDED.pnl END,
+                        order_count = CASE WHEN daily_pnl.finalized THEN daily_pnl.order_count ELSE EXCLUDED.order_count END
                 """, (date, pnl, order_count, clean_user))
                 if cursor.rowcount == 0:
                     raise ValueError(f"Trading account not found for user '{clean_user}'")
@@ -764,6 +765,20 @@ class Database:
         except Exception:
             conn.rollback()
             raise
+        finally:
+            conn.close()
+
+    def get_total_net_pnl(self, username: str) -> float:
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT COALESCE(SUM(pnl), 0) AS total FROM daily_pnl WHERE LOWER(username) = %s",
+                    (clean_user,)
+                )
+                row = cursor.fetchone() or {}
+                return round(float(row.get("total") or 0), 2)
         finally:
             conn.close()
 
