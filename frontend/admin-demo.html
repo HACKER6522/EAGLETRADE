@@ -66,15 +66,16 @@ async function load(){
    userIdTd.append(editIdBtn);tr.append(userIdTd);
    const passwordTd=document.createElement('td'),passwordInput=document.createElement('input');
    passwordInput.type='password';passwordInput.readOnly=true;passwordInput.autocomplete='off';passwordInput.style.minWidth='130px';passwordInput.style.padding='7px';
-   const knownPassword=knownPasswords.get(account.username);passwordInput.value=knownPassword||'Not available';
-   const showPasswordBtn=el('button',knownPassword?'Show':'Reset & Show');showPasswordBtn.className='secondary';
+   const knownPassword=knownPasswords.get(account.username);passwordInput.value=knownPassword||'Stored securely — cannot be viewed';
+   const showPasswordBtn=el('button',knownPassword?'Show':'Reset Password');showPasswordBtn.className='secondary';
    showPasswordBtn.addEventListener('click',async()=>{
     if(!knownPasswords.has(account.username)){
-     const nextPassword=window.prompt('Set a new password for '+account.username+' (8–128 characters). Existing password cannot be recovered:');
+     if(!window.confirm('The existing password is stored as a one-way hash and cannot be shown. Reset the password for '+account.username+' instead?'))return;
+      const nextPassword=window.prompt('Enter a NEW password for '+account.username+' (8–128 characters):');
      if(nextPassword===null)return;
      if(nextPassword.length<8||nextPassword.length>128){message('Password must be between 8 and 128 characters.','error');return;}
      showPasswordBtn.disabled=true;
-     try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username)+'/password',{method:'POST',body:JSON.stringify({password:nextPassword})});knownPasswords.set(account.username,nextPassword);passwordInput.value=nextPassword;passwordInput.type='text';showPasswordBtn.textContent='Hide';message('Password reset. It is visible only until this admin page is reloaded.','ok');}
+     try{await api('/api/admin/demo-accounts/'+encodeURIComponent(account.username)+'/password',{method:'POST',body:JSON.stringify({password:nextPassword})});knownPasswords.set(account.username,nextPassword);passwordInput.value=nextPassword;passwordInput.type='text';showPasswordBtn.textContent='Hide';message('Password reset successfully. The new password is visible only until this admin page is reloaded.','ok');}
      catch(e){message(e.message,'error');showPasswordBtn.disabled=false;}
      return;
     }
