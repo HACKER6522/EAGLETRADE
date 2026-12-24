@@ -938,7 +938,13 @@ def get_account_pnl_history(
         "authenticated": bool(username),
         "username": clean_user,
         "range": range,
-        "data": history_data
+        "data": {
+            "days": history_data,
+            "summary": {
+                "total_pnl": db.get_total_net_pnl(clean_user),
+                "total_trading_days": len(history_data),
+            },
+        }
     }
 
 
