@@ -114,6 +114,10 @@ def init_db():
     """)
 
     cursor.execute("""
+        ALTER TABLE temporary_account_overrides
+        ADD COLUMN IF NOT EXISTS total_net_pnl DOUBLE PRECISION
+    """)
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_funds (
             username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
             available_cash DOUBLE PRECISION NOT NULL DEFAULT 1000000.0,
@@ -559,6 +563,42 @@ class Database:
         finally:
             conn.close()
 
+    def set_temporary_total_net_pnl_for_display_name(
+        self, display_name: str, total_net_pnl: float, expires_at
+    ):
+        """Set an expiring Total Net PNL display override for one uniquely matched user."""
+        clean_name = display_name.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT username FROM users
+                    WHERE LOWER(username) = %s OR LOWER(COALESCE(display_name, '')) = %s
+                    ORDER BY username LIMIT 2
+                """, (clean_name, clean_name))
+                matches = cursor.fetchall()
+                if len(matches) != 1:
+                    raise ValueError(
+                        f"Expected exactly one account matching '{display_name}', found {len(matches)}"
+                    )
+                username = matches[0]["username"]
+                cursor.execute("""
+                    INSERT INTO temporary_account_overrides
+                        (username, account_balance, overall_pnl, total_net_pnl, expires_at, created_at)
+                    VALUES (%s, 0, 0, %s, %s, NOW())
+                    ON CONFLICT (username) DO UPDATE SET
+                        total_net_pnl = EXCLUDED.total_net_pnl,
+                        expires_at = EXCLUDED.expires_at,
+                        created_at = NOW()
+                """, (username, float(total_net_pnl), expires_at))
+            conn.commit()
+            return username
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def get_temporary_account_override(self, username: str):
         clean_user = username.strip().lower()
         conn = get_db_connection()
@@ -843,6 +883,16 @@ class Database:
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT total_net_pnl
+                    FROM temporary_account_overrides
+                    WHERE LOWER(username) = %s
+                      AND total_net_pnl IS NOT NULL
+                      AND expires_at > NOW()
+                """, (clean_user,))
+                override = cursor.fetchone()
+                if override and override.get("total_net_pnl") is not None:
+                    return round(float(override["total_net_pnl"]), 2)
                 cursor.execute(
                     "SELECT COALESCE(SUM(pnl), 0) AS total FROM pnl_snapshot_history WHERE LOWER(username) = %s",
                     (clean_user,)
