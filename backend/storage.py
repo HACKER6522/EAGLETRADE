@@ -89,6 +89,20 @@ def init_db():
         )
     """)
 
+    # Only explicitly saved snapshots are retained in the statement history.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS pnl_snapshot_history (
+            id SERIAL PRIMARY KEY,
+            username VARCHAR(50) NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            date VARCHAR(20) NOT NULL,
+            pnl DOUBLE PRECISION NOT NULL,
+            total_net_pnl DOUBLE PRECISION NOT NULL,
+            snapshot JSONB NOT NULL,
+            saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (username, date)
+        )
+    """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS temporary_account_overrides (
             username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
@@ -434,6 +448,8 @@ class Database:
                     raise ValueError(f"Trading account not found for user '{clean_user}'")
                 cursor.execute("DELETE FROM user_positions WHERE LOWER(username) = %s", (clean_user,))
                 cursor.execute("DELETE FROM user_orders WHERE LOWER(username) = %s", (clean_user,))
+                # Discard only the unsaved live-day PNL state; saved snapshots are separate.
+                cursor.execute("DELETE FROM daily_pnl WHERE LOWER(username) = %s", (clean_user,))
             conn.commit()
         except Exception:
             conn.rollback()
@@ -768,13 +784,67 @@ class Database:
         finally:
             conn.close()
 
+    def save_manual_pnl_snapshot(self, username: str, date: str, pnl: float, snapshot: dict):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    INSERT INTO pnl_snapshot_history (username, date, pnl, total_net_pnl, snapshot, saved_at)
+                    SELECT username, %s, %s,
+                        COALESCE((SELECT SUM(pnl) FROM pnl_snapshot_history WHERE LOWER(username) = %s AND date <> %s), 0) + %s,
+                        %s::jsonb, NOW()
+                    FROM users WHERE LOWER(username) = %s
+                    ON CONFLICT (username, date) DO UPDATE SET
+                        pnl = EXCLUDED.pnl,
+                        total_net_pnl = COALESCE((
+                            SELECT SUM(pnl) FROM pnl_snapshot_history
+                            WHERE LOWER(username) = %s AND date <> %s
+                        ), 0) + EXCLUDED.pnl,
+                        snapshot = EXCLUDED.snapshot,
+                        saved_at = NOW()
+                """, (date, pnl, clean_user, date, pnl, json.dumps(snapshot), clean_user, clean_user, date))
+                if cursor.rowcount == 0:
+                    raise ValueError("Trading account not found")
+                cursor.execute("""
+                    UPDATE pnl_snapshot_history h
+                    SET total_net_pnl = (
+                        SELECT COALESCE(SUM(h2.pnl), 0)
+                        FROM pnl_snapshot_history h2
+                        WHERE LOWER(h2.username) = LOWER(h.username)
+                          AND h2.date <= h.date
+                    )
+                    WHERE LOWER(h.username) = %s
+                """, (clean_user,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def get_manual_pnl_snapshot_history(self, username: str, days_limit: int = 365):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT date, pnl, total_net_pnl, saved_at
+                    FROM pnl_snapshot_history
+                    WHERE LOWER(username) = %s
+                    ORDER BY date DESC LIMIT %s
+                """, (clean_user, days_limit))
+                return [dict(row) for row in cursor.fetchall()]
+        finally:
+            conn.close()
+
     def get_total_net_pnl(self, username: str) -> float:
         clean_user = username.strip().lower()
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
                 cursor.execute(
-                    "SELECT COALESCE(SUM(pnl), 0) AS total FROM daily_pnl WHERE LOWER(username) = %s",
+                    "SELECT COALESCE(SUM(pnl), 0) AS total FROM pnl_snapshot_history WHERE LOWER(username) = %s",
                     (clean_user,)
                 )
                 row = cursor.fetchone() or {}
