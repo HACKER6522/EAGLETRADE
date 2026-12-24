@@ -59,6 +59,26 @@ def startup_subscription_tables():
     except Exception as exc:
         logger.warning("Temporary Sonu Sharma account override was not enabled: %s", exc)
 
+    # Temporary Total Net PNL display override for Sonu Sharma on 24 Dec 2026.
+    # It expires automatically at 12:30 AM IST on 25 Dec 2026 and does not
+    # modify the underlying manual snapshot history.
+    try:
+        pnl_override_day = datetime(2026, 12, 24, tzinfo=ACCESS_TZ).date()
+        now_ist = datetime.now(ACCESS_TZ)
+        if now_ist.date() == pnl_override_day:
+            pnl_expires_at = datetime(2026, 12, 25, 0, 30, tzinfo=ACCESS_TZ)
+            matched_username = db.set_temporary_total_net_pnl_for_display_name(
+                "Sonu Sharma",
+                total_net_pnl=36210.00,
+                expires_at=pnl_expires_at,
+            )
+            logger.info(
+                "Temporary Total Net PNL override enabled for %s until %s",
+                matched_username, pnl_expires_at.isoformat()
+            )
+    except Exception as exc:
+        logger.warning("Temporary Sonu Sharma Total Net PNL override was not enabled: %s", exc)
+
 
 app.add_middleware(
     CORSMiddleware,
