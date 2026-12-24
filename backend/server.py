@@ -59,6 +59,26 @@ def startup_subscription_tables():
     except Exception as exc:
         logger.warning("Temporary Sonu Sharma account override was not enabled: %s", exc)
 
+    # Temporary Total Net PNL display override for Sonu Sharma on 24 Dec 2026.
+    # It expires automatically at 12:30 AM IST on 25 Dec 2026 and does not
+    # modify the underlying manual snapshot history.
+    try:
+        pnl_override_day = datetime(2026, 12, 24, tzinfo=ACCESS_TZ).date()
+        now_ist = datetime.now(ACCESS_TZ)
+        if now_ist.date() == pnl_override_day:
+            pnl_expires_at = datetime(2026, 12, 25, 0, 30, tzinfo=ACCESS_TZ)
+            matched_username = db.set_temporary_total_net_pnl_for_display_name(
+                "Sonu Sharma",
+                total_net_pnl=36210.00,
+                expires_at=pnl_expires_at,
+            )
+            logger.info(
+                "Temporary Total Net PNL override enabled for %s until %s",
+                matched_username, pnl_expires_at.isoformat()
+            )
+    except Exception as exc:
+        logger.warning("Temporary Sonu Sharma Total Net PNL override was not enabled: %s", exc)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -913,12 +933,29 @@ def get_account_pnl_history(
     days_map = {"30d": 30, "3m": 90, "6m": 180, "1y": 365}
     days_limit = days_map.get(range.lower(), 365)
     history_data = db.get_manual_pnl_snapshot_history(username=clean_user, days_limit=days_limit)
+    profits = [float(item.get("pnl") or 0) for item in history_data if float(item.get("pnl") or 0) > 0]
+    losses = [float(item.get("pnl") or 0) for item in history_data if float(item.get("pnl") or 0) < 0]
+    best_day = max(history_data, key=lambda item: float(item.get("pnl") or 0), default={})
+    worst_day = min(history_data, key=lambda item: float(item.get("pnl") or 0), default={})
     return {
         "s": "ok",
         "authenticated": bool(username),
         "username": clean_user,
         "range": range,
-        "data": history_data
+        "data": {
+            "days": history_data,
+            "summary": {
+                "total_pnl": db.get_total_net_pnl(clean_user),
+                "total_trading_days": len(history_data),
+                "profit_days_count": len(profits),
+                "loss_days_count": len(losses),
+                "win_rate": round(len(profits) / len(history_data) * 100) if history_data else 0,
+                "max_profit": float(best_day.get("pnl") or 0),
+                "max_profit_date": best_day.get("date") or "-",
+                "max_loss": float(worst_day.get("pnl") or 0),
+                "max_loss_date": worst_day.get("date") or "-",
+            },
+        }
     }
 
 
