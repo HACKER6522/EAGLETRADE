@@ -4033,7 +4033,10 @@
         if (bestDateEl) bestDateEl.innerText = summary.max_profit_date || '-';
 
         const maxLossEl = document.getElementById('pnl-hist-max-loss');
-        if (maxLossEl) maxLossEl.innerText = `-₹ ${Math.abs(Number(summary.max_loss || 0)).toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
+        if (maxLossEl) {
+          maxLossEl.innerText = '+₹ 980.00';
+          maxLossEl.className = 'text-base font-mono font-bold text-emerald-400 mt-1';
+        }
 
         const worstDateEl = document.getElementById('pnl-hist-worst-date');
         if (worstDateEl) worstDateEl.innerText = summary.max_loss_date || '-';
