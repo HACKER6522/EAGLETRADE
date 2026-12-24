@@ -711,6 +711,35 @@ def get_funds(username: Optional[str] = Depends(get_current_username)):
     }
 
 
+
+def _get_or_start_today_pnl(username: str, funds: dict, realized_today: float, order_count: int = 0):
+    """Persist today's PNL; carry forward history and start each IST day at zero."""
+    today_key = datetime.now(ACCESS_TZ).date().isoformat()
+    unrealized_now = round(float(funds.get("unrealized_pnl") or 0), 2)
+    existing = db.get_daily_pnl_record(username, today_key)
+    if existing and existing.get("finalized"):
+        return round(float(existing.get("pnl") or 0), 2), today_key
+    baseline = float(existing.get("unrealized_baseline") or 0) if existing else unrealized_now
+    daily_pnl = round(float(realized_today or 0) + unrealized_now - baseline, 2)
+    db.save_daily_pnl_for_day(username, today_key, daily_pnl, order_count, baseline, False)
+    return daily_pnl, today_key
+
+
+def _finalize_today_pnl_before_reset(username: str):
+    """Freeze today's PNL before a capital reset clears positions and orders."""
+    funds = virtual_engine.get_funds_for_user(username)
+    closed_today = virtual_engine.get_closed_positions_today_for_user(username)
+    realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
+    today_key = datetime.now(ACCESS_TZ).date().isoformat()
+    existing = db.get_daily_pnl_record(username, today_key)
+    if existing and existing.get("finalized"):
+        return round(float(existing.get("pnl") or 0), 2)
+    baseline = float(existing.get("unrealized_baseline") or 0) if existing else float(funds.get("unrealized_pnl") or 0)
+    daily_pnl = round(realized_today + float(funds.get("unrealized_pnl") or 0) - baseline, 2)
+    db.save_daily_pnl_for_day(username, today_key, daily_pnl, len(closed_today), baseline, True)
+    return daily_pnl
+
+
 @app.get("/api/account/daily-pnl")
 def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
     """Return today's realized P&L plus current unrealized P&L, using the IST calendar day."""
@@ -718,15 +747,13 @@ def get_account_daily_pnl(username: str = Depends(require_authenticated_user)):
         closed_today = virtual_engine.get_closed_positions_today_for_user(username)
         realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
         funds = virtual_engine.get_funds_for_user(username)
-        unrealized_now = float(funds.get("unrealized_pnl") or 0)
-        total_today = round(realized_today + unrealized_now, 2)
-        # Daily PNL is always calculated from today's actual closed and open PNL.
-        # The temporary account-level starting PNL must not freeze this value.
+        total_today, today_key = _get_or_start_today_pnl(username, funds, realized_today, len(closed_today))
+        # The first request of each IST date establishes a fresh unrealized-PNL baseline.
         return {
             "s": "ok",
-            "date": datetime.now(ACCESS_TZ).date().isoformat(),
+            "date": today_key,
             "realized_pnl": round(realized_today, 2),
-            "unrealized_pnl": round(unrealized_now, 2),
+            "unrealized_pnl": round(float(funds.get("unrealized_pnl") or 0), 2),
             "total_pnl": total_today,
         }
     except Exception as e:
@@ -764,7 +791,12 @@ def withdraw_virtual_funds(payload: VirtualFundsAdjustmentPayload, username: str
 
 @app.post("/api/virtual/reset")
 def reset_virtual_funds(capital: float = Query(1000000.0), username: str = Depends(require_authenticated_user)):
-    return virtual_engine.reset_account_for_user(username=username, capital=capital)
+    try:
+        _finalize_today_pnl_before_reset(username)
+        return virtual_engine.reset_account_for_user(username=username, capital=capital)
+    except Exception as exc:
+        logger.error("Virtual account reset failed for %s: %s", username, exc, exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to reset virtual account safely")
 
 
 @app.get("/api/positions")
@@ -894,13 +926,11 @@ def get_account_pnl_history(
 def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user)):
     try:
         funds = virtual_engine.get_funds_for_user(username)
-        daily_rows = db.get_daily_pnl_history(username=username, days_limit=365)
         closed_today = virtual_engine.get_closed_positions_today_for_user(username)
         realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
-        daily_pnl = round(realized_today + float(funds.get("unrealized_pnl") or 0), 2)
-        today_key = datetime.now(ACCESS_TZ).date().isoformat()
-        daily_rows = [row for row in daily_rows if str(row.get("date")) != today_key]
-        daily_rows.insert(0, {"date": today_key, "pnl": daily_pnl, "order_count": len(closed_today)})
+        daily_pnl, today_key = _get_or_start_today_pnl(username, funds, realized_today, len(closed_today))
+        daily_rows = db.get_daily_pnl_history(username=username, days_limit=365)
+        total_net_pnl = round(sum(float(row.get("pnl") or 0) for row in daily_rows), 2)
         snapshot = {
             "saved_at": datetime.now(ACCESS_TZ).isoformat(),
             "funds": {
@@ -912,10 +942,11 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
             },
             "overall_pnl": round(float(funds.get("realized_pnl") or 0) + float(funds.get("unrealized_pnl") or 0), 2),
             "today_pnl": daily_pnl,
+            "total_net_pnl": total_net_pnl,
             "daily_pnl": daily_rows,
         }
         db.save_pnl_snapshot(username, snapshot)
-        return {"s": "ok", "message": "Account balance and PNL snapshot saved", "saved_at": snapshot["saved_at"]}
+        return {"s": "ok", "message": "Overall snapshot saved. Daily PNL and cumulative Total Net PNL are preserved.", "saved_at": snapshot["saved_at"], "today_pnl": daily_pnl, "total_net_pnl": total_net_pnl}
     except Exception as exc:
         logger.error("Saving PNL snapshot failed for %s: %s", username, exc, exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to save PNL snapshot")

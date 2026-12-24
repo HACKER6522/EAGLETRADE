@@ -123,6 +123,8 @@ def init_db():
         "ALTER TABLE user_orders ADD COLUMN IF NOT EXISTS time VARCHAR(20) NOT NULL DEFAULT ''",
         "ALTER TABLE user_orders ADD COLUMN IF NOT EXISTS realized_pnl DOUBLE PRECISION NOT NULL DEFAULT 0",
         "ALTER TABLE daily_pnl ADD COLUMN IF NOT EXISTS order_count INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE daily_pnl ADD COLUMN IF NOT EXISTS unrealized_baseline DOUBLE PRECISION NOT NULL DEFAULT 0",
+        "ALTER TABLE daily_pnl ADD COLUMN IF NOT EXISTS finalized BOOLEAN NOT NULL DEFAULT FALSE",
     ):
         cursor.execute(statement)
     cursor.execute("""
@@ -701,6 +703,47 @@ class Database:
                 row["product"] = row.get("product") or row.get("product_type") or "INTRADAY"
                 orders.append(row)
             return orders
+        finally:
+            conn.close()
+
+    def get_daily_pnl_record(self, username: str, date: str):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT date, pnl, order_count, unrealized_baseline, finalized
+                    FROM daily_pnl WHERE LOWER(username) = %s AND date = %s
+                """, (clean_user, date))
+                row = cursor.fetchone()
+                return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def save_daily_pnl_for_day(self, username: str, date: str, pnl: float,
+                               order_count: int = 0, unrealized_baseline: float = 0.0,
+                               finalized: bool = False):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    INSERT INTO daily_pnl
+                        (username, date, pnl, order_count, unrealized_baseline, finalized)
+                    SELECT username, %s, %s, %s, %s, %s
+                    FROM users WHERE LOWER(username) = %s
+                    ON CONFLICT (username, date) DO UPDATE SET
+                        pnl = CASE WHEN daily_pnl.finalized THEN daily_pnl.pnl ELSE EXCLUDED.pnl END,
+                        order_count = CASE WHEN daily_pnl.finalized THEN daily_pnl.order_count ELSE EXCLUDED.order_count END,
+                        unrealized_baseline = CASE WHEN daily_pnl.finalized THEN daily_pnl.unrealized_baseline ELSE EXCLUDED.unrealized_baseline END,
+                        finalized = daily_pnl.finalized OR EXCLUDED.finalized
+                """, (date, pnl, order_count, unrealized_baseline, finalized, clean_user))
+                if cursor.rowcount == 0:
+                    raise ValueError(f"Trading account not found for user '{clean_user}'")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
