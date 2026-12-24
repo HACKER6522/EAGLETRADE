@@ -930,6 +930,15 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
         realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
         daily_pnl, today_key = _get_or_start_today_pnl(username, funds, realized_today, len(closed_today))
         daily_rows = db.get_manual_pnl_snapshot_history(username=username, days_limit=365)
+        # Database drivers return date/datetime objects for these history fields.
+        # Convert them before embedding the rows in JSONB snapshot data.
+        daily_rows = [
+            {
+                key: value.isoformat() if hasattr(value, "isoformat") else value
+                for key, value in row.items()
+            }
+            for row in daily_rows
+        ]
         prior_total = db.get_total_net_pnl(username)
         snapshot = {
             "saved_at": datetime.now(ACCESS_TZ).isoformat(),
