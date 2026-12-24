@@ -114,9 +114,14 @@ def init_db():
     """)
 
     cursor.execute("""
-        ALTER TABLE temporary_account_overrides
-        ADD COLUMN IF NOT EXISTS total_net_pnl DOUBLE PRECISION
+        CREATE TABLE IF NOT EXISTS temporary_total_net_pnl_overrides (
+            username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
+            total_net_pnl DOUBLE PRECISION NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
     """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_funds (
             username VARCHAR(50) PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
@@ -583,9 +588,9 @@ class Database:
                     )
                 username = matches[0]["username"]
                 cursor.execute("""
-                    INSERT INTO temporary_account_overrides
-                        (username, account_balance, overall_pnl, total_net_pnl, expires_at, created_at)
-                    VALUES (%s, 0, 0, %s, %s, NOW())
+                    INSERT INTO temporary_total_net_pnl_overrides
+                        (username, total_net_pnl, expires_at, created_at)
+                    VALUES (%s, %s, %s, NOW())
                     ON CONFLICT (username) DO UPDATE SET
                         total_net_pnl = EXCLUDED.total_net_pnl,
                         expires_at = EXCLUDED.expires_at,
@@ -885,7 +890,7 @@ class Database:
             with conn.cursor() as cursor:
                 cursor.execute("""
                     SELECT total_net_pnl
-                    FROM temporary_account_overrides
+                    FROM temporary_total_net_pnl_overrides
                     WHERE LOWER(username) = %s
                       AND total_net_pnl IS NOT NULL
                       AND expires_at > NOW()
