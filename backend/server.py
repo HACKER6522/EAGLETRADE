@@ -95,6 +95,10 @@ class DemoAccountPayload(BaseModel):
     display_name: Optional[str] = ""
 
 
+class DemoAccountPasswordPayload(BaseModel):
+    password: str
+
+
 class UpdateCredentialsPayload(BaseModel):
     password: Optional[str] = ""
     display_name: Optional[str] = ""
@@ -325,6 +329,20 @@ def admin_set_demo_account_status(username: str, enabled: bool = Query(...), _: 
     if not changed:
         raise HTTPException(status_code=404, detail="Demo account not found.")
     return {"s": "ok", "username": username.strip().lower(), "enabled": enabled}
+
+
+@app.post("/api/admin/demo-accounts/{username}/password")
+def admin_reset_demo_account_password(
+    username: str,
+    payload: DemoAccountPasswordPayload,
+    _: None = Depends(require_admin_key),
+):
+    if len(payload.password) < 8 or len(payload.password) > 128:
+        raise HTTPException(status_code=400, detail="Demo password must be between 8 and 128 characters.")
+    updated = subscription_store.update_demo_account_password(username, hash_password(payload.password))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Demo account not found.")
+    return {"s": "ok", "username": username.strip().lower(), "message": "Demo account password reset."}
 
 
 @app.delete("/api/admin/demo-accounts/{username}")
