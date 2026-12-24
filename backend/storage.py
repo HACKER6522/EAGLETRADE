@@ -774,7 +774,7 @@ class Database:
         try:
             with conn.cursor() as cursor:
                 cursor.execute(
-                    "SELECT COALESCE(SUM(pnl), 0) AS total FROM daily_pnl WHERE LOWER(username) = %s",
+                    "SELECT COALESCE(SUM(pnl), 0) AS total FROM pnl_snapshot_history WHERE LOWER(username) = %s",
                     (clean_user,)
                 )
                 row = cursor.fetchone() or {}
