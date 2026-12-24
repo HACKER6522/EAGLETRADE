@@ -792,7 +792,7 @@ def withdraw_virtual_funds(payload: VirtualFundsAdjustmentPayload, username: str
 @app.post("/api/virtual/reset")
 def reset_virtual_funds(capital: float = Query(1000000.0), username: str = Depends(require_authenticated_user)):
     try:
-        _finalize_today_pnl_before_reset(username)
+        # Reset clears unsaved live PNL; manually saved snapshot history is retained.
         return virtual_engine.reset_account_for_user(username=username, capital=capital)
     except Exception as exc:
         logger.error("Virtual account reset failed for %s: %s", username, exc, exc_info=True)
@@ -912,7 +912,7 @@ def get_account_pnl_history(
     clean_user = username.strip().lower()
     days_map = {"30d": 30, "3m": 90, "6m": 180, "1y": 365}
     days_limit = days_map.get(range.lower(), 365)
-    history_data = db.get_daily_pnl_history(username=clean_user, days_limit=days_limit)
+    history_data = db.get_manual_pnl_snapshot_history(username=clean_user, days_limit=days_limit)
     return {
         "s": "ok",
         "authenticated": bool(username),
@@ -929,8 +929,8 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
         closed_today = virtual_engine.get_closed_positions_today_for_user(username)
         realized_today = sum(float(item.get("realized_pnl") or 0) for item in closed_today)
         daily_pnl, today_key = _get_or_start_today_pnl(username, funds, realized_today, len(closed_today))
-        daily_rows = db.get_daily_pnl_history(username=username, days_limit=365)
-        total_net_pnl = db.get_total_net_pnl(username)
+        daily_rows = db.get_manual_pnl_snapshot_history(username=username, days_limit=365)
+        prior_total = db.get_total_net_pnl(username)
         snapshot = {
             "saved_at": datetime.now(ACCESS_TZ).isoformat(),
             "funds": {
@@ -942,12 +942,16 @@ def save_account_pnl_snapshot(username: str = Depends(require_authenticated_user
             },
             "overall_pnl": round(float(funds.get("realized_pnl") or 0) + float(funds.get("unrealized_pnl") or 0), 2),
             "today_pnl": daily_pnl,
-            "total_net_pnl": total_net_pnl,
-            "summary": {"total_pnl": total_net_pnl},
+            "total_net_pnl": prior_total,
+            "summary": {"total_pnl": prior_total},
             "daily_pnl": daily_rows,
         }
+        db.save_manual_pnl_snapshot(username, today_key, daily_pnl, snapshot)
+        total_net_pnl = db.get_total_net_pnl(username)
+        snapshot["total_net_pnl"] = total_net_pnl
+        snapshot["summary"] = {"total_pnl": total_net_pnl}
         db.save_pnl_snapshot(username, snapshot)
-        return {"s": "ok", "message": "Overall snapshot saved. Daily PNL and cumulative Total Net PNL are preserved.", "saved_at": snapshot["saved_at"], "today_pnl": daily_pnl, "total_net_pnl": total_net_pnl}
+        return {"s": "ok", "message": "Manual PNL snapshot saved. Reset will clear unsaved PNL only.", "saved_at": snapshot["saved_at"], "today_pnl": daily_pnl, "total_net_pnl": total_net_pnl}
     except Exception as exc:
         logger.error("Saving PNL snapshot failed for %s: %s", username, exc, exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to save PNL snapshot")
