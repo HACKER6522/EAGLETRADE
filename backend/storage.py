@@ -822,6 +822,22 @@ class Database:
         finally:
             conn.close()
 
+    def release_position_stoploss_trigger(self, username: str, symbol: str):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    UPDATE user_position_stoploss SET triggered = FALSE, updated_at = NOW()
+                    WHERE LOWER(username) = %s AND symbol = %s
+                """, (clean_user, symbol))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def delete_position_stoploss(self, username: str, symbol: str):
         clean_user = username.strip().lower()
         conn = get_db_connection()
