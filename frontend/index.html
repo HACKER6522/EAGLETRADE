@@ -6709,7 +6709,6 @@
                           <td id="pos-ltp-${rowKey}" class="font-bold text-white">₹ ${Number(p.ltp || 0).toFixed(2)}</td>
                           <td id="pos-pnl-${rowKey}" class="${pnlColor} font-bold">${pnl >= 0 ? '+' : ''}₹ ${pnl.toFixed(2)}</td>
                           <td><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? `₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' T' : ''}` : 'Set SL'}</button></td>
-                          <td><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? '₹' + Number(p.stop_price).toFixed(2) : 'Set SL'}</button></td>
                           <td class="text-right pr-3">
                             <button onclick="openPosExitModal('${p.symbol}')" class="px-3 py-1 text-xs font-bold rounded-lg bg-danger/10 text-danger hover:bg-danger hover:text-white border border-danger/30 cursor-pointer active:scale-95 transition-all">Exit</button>
                           </td>
