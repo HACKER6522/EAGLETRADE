@@ -148,6 +148,14 @@ class OrderPayload(BaseModel):
     expiry: Optional[str] = None
 
 
+class PositionStopLossPayload(BaseModel):
+    symbol: str
+    stop_price: float
+    trail_enabled: bool = False
+    trail_mode: str = "points"  # points or rupees (total position risk)
+    trail_distance: float = 0.0
+
+
 class SyncStatePayload(BaseModel):
     positions: Optional[List[Dict[str, Any]]] = None
     orders: Optional[List[Dict[str, Any]]] = None
@@ -835,6 +843,47 @@ def get_positions(username: Optional[str] = Depends(get_current_username)):
         "positions": virtual_engine.get_positions_for_user(username),
     }
 
+
+
+@app.post("/api/positions/stop-loss")
+def save_position_stop_loss(payload: PositionStopLossPayload, username: str = Depends(require_authenticated_user)):
+    symbol = (payload.symbol or "").strip()
+    if not symbol or not (payload.stop_price > 0):
+        raise HTTPException(status_code=400, detail="A valid symbol and stop price are required")
+    if payload.trail_mode not in ("points", "rupees"):
+        raise HTTPException(status_code=400, detail="Trailing mode must be points or rupees")
+    if payload.trail_enabled and payload.trail_distance <= 0:
+        raise HTTPException(status_code=400, detail="Trailing distance must be greater than zero")
+    position = next((p for p in db.get_positions(username) if p.get("symbol") == symbol), None)
+    if not position or not int(position.get("net_qty") or 0):
+        raise HTTPException(status_code=404, detail="Open position not found")
+    quote = virtual_engine.get_quotes([symbol])
+    live_ltp = float((quote[0] if quote else {}).get("ltp") or 0)
+    quote_cache = virtual_engine.quotes_cache.get(symbol) or {}
+    if live_ltp <= 0 or quote_cache.get("is_fallback", True):
+        raise HTTPException(status_code=503, detail="A fresh live market quote is not available; stop-loss was not saved")
+    net_qty = int(position["net_qty"])
+    if (net_qty > 0 and payload.stop_price >= live_ltp) or (net_qty < 0 and payload.stop_price <= live_ltp):
+        raise HTTPException(status_code=400, detail="BUY stop must be below LTP; SELL stop must be above LTP")
+    if payload.trail_enabled:
+        distance = payload.trail_distance / abs(net_qty) if payload.trail_mode == "rupees" else payload.trail_distance
+        if distance <= 0:
+            raise HTTPException(status_code=400, detail="Trailing distance must be greater than zero")
+    db.save_position_stoploss(username, symbol, {
+        "stop_price": float(payload.stop_price),
+        "trail_enabled": bool(payload.trail_enabled),
+        "trail_mode": payload.trail_mode,
+        "trail_distance": float(payload.trail_distance if payload.trail_enabled else 0),
+        "high_watermark": live_ltp,
+        "low_watermark": live_ltp,
+    })
+    return {"s": "ok", "message": "Stop-loss saved", "stop_loss": db.get_position_stoploss(username, symbol)}
+
+
+@app.delete("/api/positions/stop-loss")
+def disable_position_stop_loss(symbol: str = Query(...), username: str = Depends(require_authenticated_user)):
+    db.delete_position_stoploss(username, symbol.strip())
+    return {"s": "ok", "message": "Stop-loss disabled"}
 
 
 @app.get("/api/positions/closed-today")
