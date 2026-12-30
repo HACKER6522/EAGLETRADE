@@ -167,6 +167,21 @@ def init_db():
         ON user_positions (username, symbol)
     """)
     cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_position_stoploss (
+            username VARCHAR(50) NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            symbol VARCHAR(50) NOT NULL,
+            stop_price DOUBLE PRECISION NOT NULL,
+            trail_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            trail_mode VARCHAR(12) NOT NULL DEFAULT 'points',
+            trail_distance DOUBLE PRECISION NOT NULL DEFAULT 0,
+            high_watermark DOUBLE PRECISION NOT NULL DEFAULT 0,
+            low_watermark DOUBLE PRECISION NOT NULL DEFAULT 0,
+            triggered BOOLEAN NOT NULL DEFAULT FALSE,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (username, symbol)
+        )
+    """)
+    cursor.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS daily_pnl_username_date_uidx
         ON daily_pnl (username, date)
     """)
@@ -455,6 +470,7 @@ class Database:
                 """, (capital, clean_user))
                 if cursor.rowcount == 0:
                     raise ValueError(f"Trading account not found for user '{clean_user}'")
+                cursor.execute("DELETE FROM user_position_stoploss WHERE LOWER(username) = %s", (clean_user,))
                 cursor.execute("DELETE FROM user_positions WHERE LOWER(username) = %s", (clean_user,))
                 cursor.execute("DELETE FROM user_orders WHERE LOWER(username) = %s", (clean_user,))
                 # Discard only the unsaved live-day PNL state; saved snapshots are separate.
@@ -694,6 +710,141 @@ class Database:
             with conn.cursor() as cursor:
                 cursor.execute("DELETE FROM user_positions WHERE LOWER(username) = %s AND symbol = %s",
                                (username.strip().lower(), symbol))
+                cursor.execute("DELETE FROM user_position_stoploss WHERE LOWER(username) = %s AND symbol = %s",
+                               (username.strip().lower(), symbol))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+    def get_position_stoploss(self, username: str, symbol: str):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT stop_price, trail_enabled, trail_mode, trail_distance,
+                           high_watermark, low_watermark, triggered
+                    FROM user_position_stoploss
+                    WHERE LOWER(username) = %s AND symbol = %s
+                """, (clean_user, symbol))
+                row = cursor.fetchone()
+                return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def save_position_stoploss(self, username: str, symbol: str, config: dict):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    INSERT INTO user_position_stoploss
+                        (username, symbol, stop_price, trail_enabled, trail_mode,
+                         trail_distance, high_watermark, low_watermark, triggered, updated_at)
+                    SELECT username, %s, %s, %s, %s, %s, %s, %s, FALSE, NOW()
+                    FROM users WHERE LOWER(username) = %s
+                    ON CONFLICT (username, symbol) DO UPDATE SET
+                        stop_price = EXCLUDED.stop_price,
+                        trail_enabled = EXCLUDED.trail_enabled,
+                        trail_mode = EXCLUDED.trail_mode,
+                        trail_distance = EXCLUDED.trail_distance,
+                        high_watermark = EXCLUDED.high_watermark,
+                        low_watermark = EXCLUDED.low_watermark,
+                        triggered = FALSE,
+                        updated_at = NOW()
+                """, (symbol, config["stop_price"], config["trail_enabled"],
+                      config["trail_mode"], config["trail_distance"],
+                      config["high_watermark"], config["low_watermark"], clean_user))
+                if cursor.rowcount == 0:
+                    raise ValueError(f"Trading account not found for user '{clean_user}'")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def list_active_position_stoplosses(self):
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT s.username, s.symbol, s.stop_price, s.trail_enabled,
+                           s.trail_mode, s.trail_distance, s.high_watermark,
+                           s.low_watermark, s.triggered, p.net_qty
+                    FROM user_position_stoploss s
+                    JOIN user_positions p
+                      ON LOWER(p.username) = LOWER(s.username) AND p.symbol = s.symbol
+                    WHERE COALESCE(p.net_qty, 0) <> 0 AND s.triggered = FALSE
+                """)
+                return [dict(row) for row in cursor.fetchall()]
+        finally:
+            conn.close()
+
+    def update_position_stoploss_state(self, username: str, symbol: str, stop_price: float,
+                                       high_watermark: float, low_watermark: float):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    UPDATE user_position_stoploss
+                    SET stop_price = %s, high_watermark = %s, low_watermark = %s,
+                        updated_at = NOW()
+                    WHERE LOWER(username) = %s AND symbol = %s AND triggered = FALSE
+                """, (stop_price, high_watermark, low_watermark, clean_user, symbol))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def claim_position_stoploss_trigger(self, username: str, symbol: str) -> bool:
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    UPDATE user_position_stoploss SET triggered = TRUE, updated_at = NOW()
+                    WHERE LOWER(username) = %s AND symbol = %s AND triggered = FALSE
+                """, (clean_user, symbol))
+                claimed = cursor.rowcount == 1
+            conn.commit()
+            return claimed
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def release_position_stoploss_trigger(self, username: str, symbol: str):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    UPDATE user_position_stoploss SET triggered = FALSE, updated_at = NOW()
+                    WHERE LOWER(username) = %s AND symbol = %s
+                """, (clean_user, symbol))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def delete_position_stoploss(self, username: str, symbol: str):
+        clean_user = username.strip().lower()
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("DELETE FROM user_position_stoploss WHERE LOWER(username) = %s AND symbol = %s",
+                               (clean_user, symbol))
             conn.commit()
         except Exception:
             conn.rollback()
