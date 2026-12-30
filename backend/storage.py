@@ -470,6 +470,7 @@ class Database:
                 """, (capital, clean_user))
                 if cursor.rowcount == 0:
                     raise ValueError(f"Trading account not found for user '{clean_user}'")
+                cursor.execute("DELETE FROM user_position_stoploss WHERE LOWER(username) = %s", (clean_user,))
                 cursor.execute("DELETE FROM user_positions WHERE LOWER(username) = %s", (clean_user,))
                 cursor.execute("DELETE FROM user_orders WHERE LOWER(username) = %s", (clean_user,))
                 # Discard only the unsaved live-day PNL state; saved snapshots are separate.
@@ -708,6 +709,8 @@ class Database:
         try:
             with conn.cursor() as cursor:
                 cursor.execute("DELETE FROM user_positions WHERE LOWER(username) = %s AND symbol = %s",
+                               (username.strip().lower(), symbol))
+                cursor.execute("DELETE FROM user_position_stoploss WHERE LOWER(username) = %s AND symbol = %s",
                                (username.strip().lower(), symbol))
             conn.commit()
         except Exception:
