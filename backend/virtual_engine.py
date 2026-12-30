@@ -737,8 +737,7 @@ class VirtualTradingEngine:
                                                 quote["anchor_price"] = quote["ltp"]
                                                 quote["is_fallback"] = False
                                                 quote["received_at"] = time.time()
-                                                quote["received_at"] = time.time()
-                                    self.quotes_cache[quote["symbol"]] = quote
+                                                self.quotes_cache[quote["symbol"]] = quote
                                                 received_symbols.add(quote["symbol"])
                             except Exception as fyers_error:
                                 logger.warning("Fyers quote request failed: %s", fyers_error)
@@ -749,6 +748,7 @@ class VirtualTradingEngine:
                                 if quote:
                                     quote["anchor_price"] = quote["ltp"]
                                     quote["is_fallback"] = False
+                                    quote["received_at"] = time.time()
                                     self.quotes_cache[quote["symbol"]] = quote
                     except Exception as fe:
                         logger.debug("External quote fetch error: %s", fe)
