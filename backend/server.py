@@ -860,7 +860,8 @@ def save_position_stop_loss(payload: PositionStopLossPayload, username: str = De
     quote = virtual_engine.get_quotes([symbol])
     live_ltp = float((quote[0] if quote else {}).get("ltp") or 0)
     quote_cache = virtual_engine.quotes_cache.get(symbol) or {}
-    if live_ltp <= 0 or quote_cache.get("is_fallback", True):
+    quote_received_at = float(quote_cache.get("received_at") or 0)
+    if live_ltp <= 0 or quote_cache.get("is_fallback", True) or not quote_received_at or (time.time() - quote_received_at) > 8:
         raise HTTPException(status_code=503, detail="A fresh live market quote is not available; stop-loss was not saved")
     net_qty = int(position["net_qty"])
     if (net_qty > 0 and payload.stop_price >= live_ltp) or (net_qty < 0 and payload.stop_price <= live_ltp):
