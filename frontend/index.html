@@ -2772,6 +2772,7 @@
             <div class="flex flex-col items-end gap-1">
               <span class="font-bold text-xs ${pnlColor}">${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)}</span>
               <button onclick="openPositionStopLoss('${p.symbol}'); event.stopPropagation();" class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">SL</button>
+              <button onclick="openPositionStopLoss('${p.symbol}'); event.stopPropagation();" class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">SL</button>
               <button onclick="openPosExitModal('${p.symbol}')" class="px-2 py-0.5 rounded bg-danger/10 hover:bg-danger hover:text-white text-danger border border-danger/20 text-[10px] font-bold cursor-pointer transition-all active:scale-90">Exit</button>
             </div>
           </div>
@@ -6665,6 +6666,8 @@
                         <button onclick="event.stopPropagation(); openPositionStopLoss('${p.symbol}')" class="px-2 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">STOP-LOSS</button>
                       </div>
                       <div class="flex items-center justify-between text-xs text-slate-400 font-mono">
+                        <span>${p.stop_loss ? 'SL ₹' + Number(p.stop_price).toFixed(2) : 'Stop-loss not set'}</span>
+                        <button onclick="event.stopPropagation(); openPositionStopLoss('${p.symbol}')" class="px-2 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">STOP-LOSS</button>
                         <span>${info.exchange} • AVG ${Number(avgPrice).toFixed(2)}</span>
                         <span>LTP <span id="mob-pos-ltp-${rowKey}" class="${isClosed ? 'text-slate-400' : 'text-slate-200'}">${Number(p.ltp || 0).toFixed(2)}</span></span>
                       </div>
@@ -6706,6 +6709,7 @@
                           <td id="pos-ltp-${rowKey}" class="font-bold text-white">₹ ${Number(p.ltp || 0).toFixed(2)}</td>
                           <td id="pos-pnl-${rowKey}" class="${pnlColor} font-bold">${pnl >= 0 ? '+' : ''}₹ ${pnl.toFixed(2)}</td>
                           <td><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? `₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' T' : ''}` : 'Set SL'}</button></td>
+                          <td><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? '₹' + Number(p.stop_price).toFixed(2) : 'Set SL'}</button></td>
                           <td class="text-right pr-3">
                             <button onclick="openPosExitModal('${p.symbol}')" class="px-3 py-1 text-xs font-bold rounded-lg bg-danger/10 text-danger hover:bg-danger hover:text-white border border-danger/30 cursor-pointer active:scale-95 transition-all">Exit</button>
                           </td>
@@ -7455,6 +7459,20 @@
       }
       try { const response = await fetch('/api/positions/stop-loss', { method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: symbol, stop_price: stopPrice, trail_enabled: trailEnabled, trail_mode: trailMode, trail_distance: trailDistance }) }); const data = await response.json(); if (!response.ok) throw new Error(data.detail || data.message || 'Unable to save stop-loss'); showToast('Stop-loss saved for ' + symbol, 'success'); if (typeof loadDockContent === 'function') loadDockContent(); }
       catch (error) { showToast(error.message || 'Unable to save stop-loss', 'error'); }
+    }
+
+    async function openPositionStopLoss(symbol) {
+      const pos = (window.latestPositions || []).find(p => p.symbol === symbol);
+      if (!pos || !Number(pos.net_qty)) { showToast('Open position not found', 'error'); return; }
+      const existing = !!pos.stop_loss;
+      if (existing && confirm('Disable the existing stop-loss? Choose Cancel to edit it.')) {
+        try { const r = await fetch('/api/positions/stop-loss?symbol=' + encodeURIComponent(symbol), { method: 'DELETE', headers: getAuthHeaders() }); const d = await r.json(); if (!r.ok) throw new Error(d.detail || d.message); showToast('Stop-loss disabled', 'success'); return; } catch (e) { showToast(e.message || 'Unable to disable stop-loss', 'error'); return; }
+      }
+      const stopText = prompt('Initial stop price. BUY must be below LTP; SELL must be above LTP.', pos.stop_price ? String(pos.stop_price) : ''); if (stopText === null) return;
+      const stopPrice = Number(stopText); if (!Number.isFinite(stopPrice) || stopPrice <= 0) { showToast('Enter a valid stop price', 'error'); return; }
+      const trail = confirm('Enable trailing stop-loss?'); let mode = 'points'; let distance = 0;
+      if (trail) { mode = (prompt('Trailing mode: POINTS or RUPEES (total position risk)', 'POINTS') || '').trim().toLowerCase(); if (mode !== 'points' && mode !== 'rupees') { showToast('Choose POINTS or RUPEES', 'error'); return; } distance = Number(prompt(mode === 'rupees' ? 'Total rupee risk for the entire position' : 'Trailing price points', mode === 'rupees' ? '500' : '5')); if (!Number.isFinite(distance) || distance <= 0) { showToast('Enter a valid trailing distance', 'error'); return; } }
+      try { const r = await fetch('/api/positions/stop-loss', { method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: symbol, stop_price: stopPrice, trail_enabled: trail, trail_mode: mode, trail_distance: distance }) }); const d = await r.json(); if (!r.ok) throw new Error(d.detail || d.message || 'Unable to save stop-loss'); showToast('Stop-loss saved', 'success'); } catch (e) { showToast(e.message || 'Unable to save stop-loss', 'error'); }
     }
 
     function openPosExitModal(symbol) {
