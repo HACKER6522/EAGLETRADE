@@ -2771,6 +2771,7 @@
             </div>
             <div class="flex flex-col items-end gap-1">
               <span class="font-bold text-xs ${pnlColor}">${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)}</span>
+              <button onclick="openPositionStopLoss('${p.symbol}'); event.stopPropagation();" class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">SL</button>
               <button onclick="openPosExitModal('${p.symbol}')" class="px-2 py-0.5 rounded bg-danger/10 hover:bg-danger hover:text-white text-danger border border-danger/20 text-[10px] font-bold cursor-pointer transition-all active:scale-90">Exit</button>
             </div>
           </div>
@@ -6659,6 +6660,10 @@
                           <span id="mob-pos-pnl-${rowKey}" class="font-bold font-mono text-sm ${pnlColor}">${pnlFormatted}</span>
                         </div>
                       </div>
+                      <div class="mt-2 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono">
+                        <span>${p.stop_loss ? `SL ₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' · TRAIL' : ''}` : 'Stop-loss not set'}</span>
+                        <button onclick="event.stopPropagation(); openPositionStopLoss('${p.symbol}')" class="px-2 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">STOP-LOSS</button>
+                      </div>
                       <div class="flex items-center justify-between text-xs text-slate-400 font-mono">
                         <span>${info.exchange} • AVG ${Number(avgPrice).toFixed(2)}</span>
                         <span>LTP <span id="mob-pos-ltp-${rowKey}" class="${isClosed ? 'text-slate-400' : 'text-slate-200'}">${Number(p.ltp || 0).toFixed(2)}</span></span>
@@ -6680,6 +6685,7 @@
                       <th>Buy/Sell Avg</th>
                       <th>LTP</th>
                       <th>P&L</th>
+                      <th>Stop-Loss</th>
                       <th class="text-right pr-3">Action</th>
                     </tr>
                   </thead>
@@ -6699,6 +6705,7 @@
                           <td>₹ ${Number(avgPrice).toFixed(2)}</td>
                           <td id="pos-ltp-${rowKey}" class="font-bold text-white">₹ ${Number(p.ltp || 0).toFixed(2)}</td>
                           <td id="pos-pnl-${rowKey}" class="${pnlColor} font-bold">${pnl >= 0 ? '+' : ''}₹ ${pnl.toFixed(2)}</td>
+                          <td><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? `₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' T' : ''}` : 'Set SL'}</button></td>
                           <td class="text-right pr-3">
                             <button onclick="openPosExitModal('${p.symbol}')" class="px-3 py-1 text-xs font-bold rounded-lg bg-danger/10 text-danger hover:bg-danger hover:text-white border border-danger/30 cursor-pointer active:scale-95 transition-all">Exit</button>
                           </td>
@@ -7425,6 +7432,30 @@
     window.currentExitPosition = null;
     let currentExitOrderType = 'market';
     let mobPosSortAsc = false;
+
+    async function openPositionStopLoss(symbol) {
+      const pos = (window.latestPositions || []).find(p => p.symbol === symbol);
+      if (!pos || !Number(pos.net_qty)) { showToast('Open position not found', 'error'); return; }
+      if (pos.stop_loss && confirm('Press OK to disable this stop-loss, or Cancel to edit it.')) {
+        try { const response = await fetch('/api/positions/stop-loss?symbol=' + encodeURIComponent(symbol), { method: 'DELETE', headers: getAuthHeaders() }); const data = await response.json(); if (!response.ok) throw new Error(data.detail || data.message || 'Unable to disable stop-loss'); showToast('Stop-loss disabled', 'success'); if (typeof loadDockContent === 'function') loadDockContent(); return; }
+        catch (error) { showToast(error.message || 'Unable to disable stop-loss', 'error'); return; }
+      }
+      const ltp = Number(pos.ltp || 0);
+      const stopText = prompt('Enter initial stop price for ' + symbol + (pos.net_qty > 0 ? ' (below LTP ₹' : ' (above LTP ₹') + ltp.toFixed(2) + ')', pos.stop_price ? String(pos.stop_price) : '');
+      if (stopText === null) return;
+      const stopPrice = Number(stopText);
+      if (!Number.isFinite(stopPrice) || stopPrice <= 0) { showToast('Enter a valid stop price', 'error'); return; }
+      const trailEnabled = confirm('Enable trailing stop-loss?');
+      let trailMode = 'points'; let trailDistance = 0;
+      if (trailEnabled) {
+        const mode = prompt('Trailing mode: enter POINTS or RUPEES (total position risk)', 'POINTS'); if (mode === null) return; trailMode = mode.trim().toLowerCase();
+        if (trailMode !== 'points' && trailMode !== 'rupees') { showToast('Choose POINTS or RUPEES', 'error'); return; }
+        const distance = prompt(trailMode === 'rupees' ? 'Maximum trailing loss for the entire position in ₹' : 'Trailing distance in market price points', trailMode === 'rupees' ? '500' : '5'); if (distance === null) return; trailDistance = Number(distance);
+        if (!Number.isFinite(trailDistance) || trailDistance <= 0) { showToast('Enter a trailing distance greater than zero', 'error'); return; }
+      }
+      try { const response = await fetch('/api/positions/stop-loss', { method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: symbol, stop_price: stopPrice, trail_enabled: trailEnabled, trail_mode: trailMode, trail_distance: trailDistance }) }); const data = await response.json(); if (!response.ok) throw new Error(data.detail || data.message || 'Unable to save stop-loss'); showToast('Stop-loss saved for ' + symbol, 'success'); if (typeof loadDockContent === 'function') loadDockContent(); }
+      catch (error) { showToast(error.message || 'Unable to save stop-loss', 'error'); }
+    }
 
     function openPosExitModal(symbol) {
       const pos = (window.latestPositions || []).find(p => p.symbol === symbol);
