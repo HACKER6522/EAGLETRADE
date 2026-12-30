@@ -1628,12 +1628,15 @@ class VirtualTradingEngine:
         for sym, pos in self.positions.items():
             exp_str = pos.get("expiry")
             live_ltp = calculate_live_option_price_for_symbol(sym, exp_str, self.quotes_cache)
+            previous_quote = self.quotes_cache.get(sym) or {}
             self.quotes_cache[sym] = {
                 "symbol": sym,
                 "short_name": sym,
                 "ltp": live_ltp,
                 "change": 0.0,
                 "chg_percent": 0.0,
+                "received_at": previous_quote.get("received_at", 0),
+                "is_fallback": previous_quote.get("is_fallback", True),
             }
 
             pos["ltp"] = live_ltp
