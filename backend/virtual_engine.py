@@ -2104,6 +2104,15 @@ class VirtualTradingEngine:
             else:
                 p["pnl"] = 0.0
                 p["pnl_pct"] = 0.0
+            stop_config = db.get_position_stoploss(username, sym)
+            if stop_config:
+                p["stop_loss"] = stop_config
+                p["stop_price"] = float(stop_config.get("stop_price") or 0)
+                p["trailing_stop_enabled"] = bool(stop_config.get("trail_enabled"))
+            else:
+                p["stop_loss"] = None
+                p["stop_price"] = None
+                p["trailing_stop_enabled"] = False
             enriched.append(p)
         return enriched
 
@@ -2246,6 +2255,7 @@ class VirtualTradingEngine:
             if new_qty == 0:
                 realized += trade_realized
                 db.delete_position(username, symbol)
+                db.delete_position_stoploss(username, symbol)
             else:
                 pos["net_qty"] = new_qty
                 pos["side"] = "BUY" if new_qty > 0 else "SELL"
