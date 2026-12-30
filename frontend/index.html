@@ -6661,12 +6661,9 @@
                         </div>
                       </div>
                       <div class="mt-2 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono">
-                        <span>${p.stop_loss ? `SL ₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' · TRAIL' : ''}` : 'Stop-loss not set'}</span>
-                        <button onclick="event.stopPropagation(); openPositionStopLoss('${p.symbol}')" class="px-2 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">STOP-LOSS</button>
-                      </div>
-                      <div class="flex items-center justify-between text-xs text-slate-400 font-mono">
-                        <span>${info.exchange} • AVG ${Number(avgPrice).toFixed(2)}</span>
-                        <span>LTP <span id="mob-pos-ltp-${rowKey}" class="${isClosed ? 'text-slate-400' : 'text-slate-200'}">${Number(p.ltp || 0).toFixed(2)}</span></span>
+                        <span>${info.exchange} • AVG ₹${Number(avgPrice).toFixed(2)}</span>
+                        <span>LTP ₹<span id="mob-pos-ltp-${rowKey}" class="${isClosed ? 'text-slate-400' : 'text-slate-200'}">${Number(p.ltp || 0).toFixed(2)}</span></span>
+                        <button onclick="event.stopPropagation(); openPositionStopLoss('${p.symbol}')" class="text-amber-300 font-bold" title="Edit stop-loss">SL ${p.stop_loss ? `₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' T' : ''}` : 'Set'}</button>
                       </div>
                     </div>
                   `;
@@ -6705,7 +6702,7 @@
                           <td>₹ ${Number(avgPrice).toFixed(2)}</td>
                           <td id="pos-ltp-${rowKey}" class="font-bold text-white">₹ ${Number(p.ltp || 0).toFixed(2)}</td>
                           <td id="pos-pnl-${rowKey}" class="${pnlColor} font-bold">${pnl >= 0 ? '+' : ''}₹ ${pnl.toFixed(2)}</td>
-                          <td><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? `₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' T' : ''}` : 'Set SL'}</button></td>
+                          <td><div class="flex items-center gap-2"><span class="font-bold ${p.stop_loss ? 'text-amber-300' : 'text-slate-500'}">${p.stop_loss ? `₹${Number(p.stop_price).toFixed(2)}${p.trailing_stop_enabled ? ' T' : ''}` : '—'}</span><button onclick="openPositionStopLoss('${p.symbol}')" class="px-2 py-1 text-[10px] font-bold rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">${p.stop_loss ? 'Edit' : 'Set SL'}</button></div></td>
                           <td class="text-right pr-3">
                             <button onclick="openPosExitModal('${p.symbol}')" class="px-3 py-1 text-xs font-bold rounded-lg bg-danger/10 text-danger hover:bg-danger hover:text-white border border-danger/30 cursor-pointer active:scale-95 transition-all">Exit</button>
                           </td>
