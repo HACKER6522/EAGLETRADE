@@ -787,6 +787,7 @@ class VirtualTradingEngine:
                             "prev_close": fut_prev,
                             "volume": 2850000,
                             "anchor_price": fut_ltp,
+                            "received_at": spot_q.get("received_at", 0),
                             "is_fallback": False,
                         }
 
