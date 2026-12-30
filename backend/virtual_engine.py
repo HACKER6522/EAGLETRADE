@@ -847,7 +847,7 @@ class VirtualTradingEngine:
                     if result.get("s") == "error":
                         logger.error("Stop-loss exit failed for user=%s symbol=%s: %s",
                                      username, symbol, result.get("message"))
-                        db.delete_position_stoploss(username, symbol)
+                        db.release_position_stoploss_trigger(username, symbol)
                     else:
                         db.delete_position_stoploss(username, symbol)
             except Exception as exc:
