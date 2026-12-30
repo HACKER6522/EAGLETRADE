@@ -736,7 +736,9 @@ class VirtualTradingEngine:
                                             if quote and float(quote.get("ltp") or 0) > 0:
                                                 quote["anchor_price"] = quote["ltp"]
                                                 quote["is_fallback"] = False
-                                                self.quotes_cache[quote["symbol"]] = quote
+                                                quote["received_at"] = time.time()
+                                                quote["received_at"] = time.time()
+                                    self.quotes_cache[quote["symbol"]] = quote
                                                 received_symbols.add(quote["symbol"])
                             except Exception as fyers_error:
                                 logger.warning("Fyers quote request failed: %s", fyers_error)
@@ -789,10 +791,66 @@ class VirtualTradingEngine:
                         }
 
                 self._update_open_positions_mtm()
+                self._monitor_user_position_stoplosses()
             except Exception as e:
                 logger.debug(f"Feed worker exception: {e}")
 
             time.sleep(0.5 if market_is_open else 2.0)
+
+
+    def _monitor_user_position_stoplosses(self):
+        """Evaluate persisted user stop-losses against fresh provider quotes."""
+        try:
+            stop_rows = db.list_active_position_stoplosses()
+        except Exception as exc:
+            logger.warning("Unable to load active position stop-losses: %s", exc)
+            return
+
+        now = time.time()
+        for config in stop_rows:
+            username = str(config.get("username") or "")
+            symbol = str(config.get("symbol") or "")
+            try:
+                self.active_watched_symbols.add(symbol)
+                quote = self.quotes_cache.get(symbol) or {}
+                ltp = float(quote.get("ltp") or 0)
+                received_at = float(quote.get("received_at") or 0)
+                # Do not trigger from seeded/fallback or stale prices.
+                if ltp <= 0 or quote.get("is_fallback") or not received_at or now - received_at > 8:
+                    continue
+
+                net_qty = int(config.get("net_qty") or 0)
+                if net_qty == 0:
+                    db.delete_position_stoploss(username, symbol)
+                    continue
+
+                stop_price = float(config.get("stop_price") or 0)
+                high = max(float(config.get("high_watermark") or ltp), ltp)
+                low = min(float(config.get("low_watermark") or ltp), ltp)
+                if config.get("trail_enabled"):
+                    distance = float(config.get("trail_distance") or 0)
+                    if config.get("trail_mode") == "rupees":
+                        distance = distance / abs(net_qty)
+                    if distance > 0:
+                        if net_qty > 0:
+                            stop_price = max(stop_price, high - distance)
+                        else:
+                            stop_price = min(stop_price, low + distance)
+                db.update_position_stoploss_state(username, symbol, stop_price, high, low)
+
+                triggered = (net_qty > 0 and ltp <= stop_price) or (net_qty < 0 and ltp >= stop_price)
+                if triggered and db.claim_position_stoploss_trigger(username, symbol):
+                    logger.warning("Position stop-loss triggered for user=%s symbol=%s ltp=%.2f stop=%.2f",
+                                   username, symbol, ltp, stop_price)
+                    result = self.exit_position_for_user(username=username, symbol=symbol)
+                    if result.get("s") == "error":
+                        logger.error("Stop-loss exit failed for user=%s symbol=%s: %s",
+                                     username, symbol, result.get("message"))
+                        db.delete_position_stoploss(username, symbol)
+                    else:
+                        db.delete_position_stoploss(username, symbol)
+            except Exception as exc:
+                logger.exception("Stop-loss monitor failed for user=%s symbol=%s: %s", username, symbol, exc)
 
     def _option_chain_worker(self):
         """Continuously pre-fetches and maintains real Indian market option chains in memory.
